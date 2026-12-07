@@ -1,0 +1,110 @@
+contract: v1
+name: creator-intelligence
+version: 1.0.0
+description: "Discovers social media creators, calculates deterministic engagement rates, evaluates niche fit, and stages outreach using 6 specialized agents across 7 workflow stages."
+
+runtime:
+  framework: langgraph
+  python: "3.12"
+  entrypoint: src/agent.py:graph
+  # 600s active execution per turn/resume for batches up to 50 creators; hosted
+  # approvals (gravity.ask / gmail.send) park durably for up to 7 days outside this timer.
+  timeout_seconds: 600
+  # Deliberate cap ($0.10-$50 allowed; $1.00 default): covers ~3 openai/gpt-6-luna calls
+  # per qualified creator for typical batches with headroom above $1.00.
+  budget_usd: 1.50
+
+dependencies:
+  lockfile: requirements.lock
+
+inputs:
+  - name: brand_name
+    type: text
+    label: "Brand Name"
+    required: true
+  - name: brand_description
+    type: textarea
+    label: "Brand Description & USPs"
+    required: true
+  - name: product_category
+    type: text
+    label: "Product Category (e.g. Skincare, Wellness)"
+    required: true
+  - name: target_niche
+    type: text
+    label: "Target Creator Niche (e.g. Indian clean skincare)"
+    required: true
+  - name: target_country
+    type: text
+    label: "Target Country"
+    required: false
+  - name: min_followers
+    type: number
+    label: "Minimum Follower Count"
+    required: false
+  - name: max_followers
+    type: number
+    label: "Maximum Follower Count"
+    required: false
+  - name: min_engagement_rate
+    type: number
+    label: "Minimum Engagement Rate (%)"
+    required: false
+    default: 2.0
+  - name: target_creator_count
+    type: number
+    label: "Target Creator Count (1 to 50)"
+    required: false
+    default: 5
+  - name: collaboration_offer
+    type: textarea
+    label: "Collaboration Offer / Terms (leave blank to avoid commercial promises)"
+    required: false
+  - name: data_source
+    type: static-dropdown
+    label: "Creator Discovery Data Source"
+    options: [fixture, live]
+    default: fixture
+    required: false
+  - name: youtube_api_key
+    type: secret
+    label: "YouTube Data API v3 Key (required only for live discovery)"
+    required: false
+    show_if: { data_source: live }
+  - name: delivery_mode
+    type: static-dropdown
+    label: "Outreach Delivery Mode"
+    options: [mock, gravity]
+    default: mock
+    required: false
+  - name: test_recipient_email
+    type: email
+    label: "Test Recipient Email (optional safety sink; routes all gravity sends here as TEST_SENT)"
+    required: false
+  - name: allow_real_outreach
+    type: static-dropdown
+    label: "Allow Real Outreach to Creators (must be yes-send-to-creators when test_recipient_email is empty on live data)"
+    options: ["no", "yes-send-to-creators"]
+    default: "no"
+    required: false
+
+permissions:
+  tools:
+    - gmail.send
+    - gmail.draft
+  models:
+    tier: standard
+
+approvals:
+  required_for: [gmail.send]
+
+memory:
+  collections:
+    contacted_creators: { per: user, keep_days: 180, max_items: 5000, max_item_kb: 4 }
+    reviewer_feedback: { per: user, keep_days: 180, max_items: 500, max_item_kb: 4 }
+
+outputs:
+  report: { renderer: markdown, label: "Campaign Report", destinations: [download] }
+
+resources:
+  memory_mb: 512

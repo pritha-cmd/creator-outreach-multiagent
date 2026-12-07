@@ -1,0 +1,95 @@
+{
+  "_comment": "Replace raw samples under 'success' with the exact gateway response text/JSON copied from 'gateway_result_excerpt' after your first real gravity gmail_send call. Each entry has 'name', 'raw', and 'expected_status'.",
+    "success": [
+      {
+        "name": "real_gateway_gmail_send_success",
+        "raw": "{\"data\":{\"display_url\":\"https://mail.google.com/mail/u/0/#inbox/<id>\",\"id\":\"<id>\",\"labelIds\":[\"UNREAD\",\"SENT\",\"INBOX\"],\"threadId\":\"<id>\"},\"error\":null,\"successful\":true}",
+        "expected_status": "SENT"
+      }
+    ],
+    "draft_success": [
+      {
+        "name": "real_gateway_gmail_draft_success",
+        "raw": "{\"data\":{\"display_url\":\"https://mail.google.com/mail/u/0/#drafts/<draft_id>\",\"id\":\"<draft_id>\",\"message\":{\"id\":\"<id>\",\"labelIds\":[\"DRAFT\"],\"threadId\":\"<id>\"}},\"error\":null,\"successful\":true}",
+        "expected_draft_saved": true
+      }
+    ],
+  "approval_rejected": [
+    {
+      "name": "plain_text_approval_rejected",
+      "raw": "APPROVAL_REJECTED: reviewer declined gmail.send action",
+      "expected_status": "APPROVAL_REJECTED"
+    },
+    {
+      "name": "mcp_block_approval_rejected",
+      "raw": [
+        {
+          "type": "text",
+          "text": "APPROVAL_REJECTED: rejected by human operator"
+        }
+      ],
+      "expected_status": "APPROVAL_REJECTED"
+    }
+  ],
+  "approval_timeout": [
+    {
+      "name": "plain_text_approval_timeout",
+      "raw": "APPROVAL_TIMEOUT: approval window expired after timeout",
+      "expected_status": "APPROVAL_TIMEOUT"
+    },
+    {
+      "name": "mcp_block_approval_timeout",
+      "raw": [
+        {
+          "type": "text",
+          "text": "APPROVAL_TIMEOUT: no decision recorded within timeout"
+        }
+      ],
+      "expected_status": "APPROVAL_TIMEOUT"
+    }
+  ],
+  "errors": [
+    {
+      "name": "gateway_json_failure",
+      "raw": "{\"successful\": false, \"error\": \"401 Unauthorized: token expired\"}",
+      "expected_status": "FAILED"
+    },
+    {
+      "name": "plain_text_reconnect_error",
+      "raw": "NEEDS_RECONNECT: Gmail OAuth token requires reconnect",
+      "expected_status": "FAILED"
+    },
+    {
+      "name": "ambiguous_unconfirmed_status",
+      "raw": "{\"status\": \"queued\", \"data\": {}}",
+      "expected_status": "FAILED"
+    },
+    {
+      "name": "ambiguous_success_without_message_id",
+      "raw": "{\"successful\": true, \"data\": {\"status\": \"sent\"}}",
+      "expected_status": "FAILED"
+    }
+  ],
+  "empty": [
+    {
+      "name": "empty_string",
+      "raw": "",
+      "expected_status": "FAILED"
+    },
+    {
+      "name": "whitespace_string",
+      "raw": "   \n  ",
+      "expected_status": "FAILED"
+    },
+    {
+      "name": "null_payload",
+      "raw": null,
+      "expected_status": "FAILED"
+    },
+    {
+      "name": "empty_list",
+      "raw": [],
+      "expected_status": "FAILED"
+    }
+  ]
+}

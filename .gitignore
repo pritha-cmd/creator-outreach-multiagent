@@ -1,0 +1,46 @@
+# Python caches & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Local SQLite databases
+data/*.db
+!data/.gitkeep
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Gravity local runtime artifacts
+.gravity/runs/
+
+# Generated Phase 5/7 run reports & local eval artifacts
+out/
+!out/.gitkeep
+evals/snapshots/*.json
+!evals/snapshots/.gitkeep
+evals/results/
+!evals/results/.gitkeep
+evals/labels.csv
+evals/gravity_agent/.venv/
+evals/gravity_agent/.gravity/
+
+# Gravity CLI auto-generated docs in ANY folder (authoritative copies live in docs/reference/)
+**/Gravity.agent.md
+**/Gravity.getting-started.md
+**/problem-to-agent.md
+!docs/reference/Gravity.agent.md
+!docs/reference/Gravity.getting-started.md
+!docs/reference/problem-to-agent.md
+
