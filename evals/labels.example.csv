@@ -1,0 +1,4 @@
+snapshot,handle,human_label,note
+example_skincare.json,fictional_creator_one,PASS,Clean beauty reviews matching Indian audience and engagement threshold
+example_skincare.json,fictional_creator_two,REVIEW,Mixed lifestyle vlogs with occasional skincare mentions
+example_footwear.json,fictional_brand_three,FAIL,Official retail storefront rather than an individual creator

@@ -1,0 +1,46 @@
+contract: v1
+name: creator-eval
+version: 0.1.0
+description: "Local-only offline evaluation harness running Creator Intelligence EvaluationAgent against anonymized local snapshots on the Gravity gateway model."
+
+runtime:
+  framework: langgraph
+  python: "3.12"
+  entrypoint: src/agent.py:graph
+  timeout_seconds: 900
+  # Deliberate cap ($0.10-$50 allowed; $1.00 default): covers ~60 openai/gpt-6-luna evaluation calls across repeats with preflight.
+  budget_usd: 1.50
+
+dependencies:
+  lockfile: requirements.lock
+
+inputs:
+  - name: repeats
+    type: number
+    label: "Number of repeat evaluations per model-judged creator"
+    required: false
+    default: 1
+  - name: min_interval_seconds
+    type: number
+    label: "Minimum seconds between model calls"
+    required: false
+    default: 2
+  - name: max_calls
+    type: number
+    label: "Maximum total model calls per run"
+    required: false
+    default: 60
+  - name: labels_file
+    type: text
+    label: "Path to human labels CSV (relative to evals/gravity_agent/)"
+    required: false
+    default: "../labels.csv"
+  - name: snapshots_dir
+    type: text
+    label: "Path to evaluation snapshots folder (relative to evals/gravity_agent/)"
+    required: false
+    default: "../snapshots"
+  - name: temperature
+    type: number
+    label: "Optional evaluation sampling temperature (leave empty for production default 0.3)"
+    required: false
