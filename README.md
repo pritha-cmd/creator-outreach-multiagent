@@ -18,6 +18,7 @@ flowchart LR
 
 ## Setup
 - Install Python 3.12 and dependencies: `uv venv` then `uv pip install -r requirements.txt` (from the folder containing the `manifest.yaml` being run: project root for the main agent, `evals/gravity_agent` for the eval agent).
+- To run the tests, also install `uv pip install pytest pytest-asyncio`, then run `python -m pytest -q`.
 - Put `YOUTUBE_API_KEY=...` in a gitignored `.env` next to `manifest.yaml` for local live discovery; hosted runs supply `youtube_api_key` via the manifest `secret` input (never pass API key flags on local commands).
 - Authenticate CLI tools before gateway or test Gmail runs: `gravity login` and `gravity connect gmail`.
 
@@ -34,33 +35,40 @@ gravity run --input brand_name="DermaGlow Botanics" --input brand_description="C
 
 **Real outreach to creators:** Real outreach to creators is off by default (`allow_real_outreach=no`). Enabling it requires `delivery_mode=gravity`, `allow_real_outreach="yes-send-to-creators"`, a per-draft approval, and Gravity's `gmail.send` tool approval; otherwise approved live drafts stop as `BLOCKED_REAL_SEND_NOT_ENABLED`. Live creator outreach has never been run.
 
-**Scripts & evaluation agent (`evals/gravity_agent`):** Dry-run quota estimate (`python scripts/demo_run.py --source live --estimate-quota`) and validator demo (`python scripts/grounding_demo.py`). The `evals/gravity_agent` folder runs evaluation against local snapshots and labels via the gateway model (`cd evals/gravity_agent; gravity run --input repeats=1`), is strictly local-only, and must never be pushed or published.
+**Scripts & evaluation agent (`evals/gravity_agent`):** Dry-run quota estimate (`python scripts/demo_run.py --source live --estimate-quota`) and validator demo (`python scripts/grounding_demo.py`). The `evals/gravity_agent` folder runs evaluation against local snapshots and labels via the gateway model (`cd evals/gravity_agent; gravity run --input repeats=1`). It is meant to run locally only and must not be hosted with `gravity push`; its source is included here for reference, but the snapshots, labels and results it reads are private and not part of this repository.
 
 ## Verification & Data Reliability
 | Check / Signal | Status | Notes |
 |---|---|---|
-| Offline unit tests with fakes | 278 passed | Mocked HTTP, fake LLM, fake Gmail tools, fake memory |
-| Local `gravity run` with gateway LLM (fixture & live data) | Done | Saved runs in `out/run_*.json` |
+| Offline unit tests with fakes | 278 tests | Mocked HTTP, fake LLM, fake Gmail tools, fake memory. On a fresh clone 276 run and 2 are skipped because they need the private `evals/labels.csv` |
+| Local `gravity run` with gateway LLM (fixture & live data) | Done | Saved runs in `out/run_*.json` (local, not committed) |
 | Real Gmail send to own inbox (`test_recipient_email`) | Done | Observed `TEST_SENT` and gateway decline -> `gmail.draft` |
 | Real creators contacted | Never | Blocked unless `allow_real_outreach="yes-send-to-creators"` |
 | Hosted `gravity push`, `gravity.ask`, `gravity.memory` | Not run (fake tests only) | Persists approvals/feedback: designed to persist in gravity.memory when hosted; not yet run hosted |
 | Own-brand flag on real data | Not observed | Tested with fakes in offline suite |
 | Reviewer feedback loop | Fake memory only | Tested with offline stub memory |
-| Evaluation against own human labels | Done | See Evaluation section (`evals/results/`) |
+| Evaluation against own human labels | Done | See Evaluation section (local results, not committed) |
 | Subscriber counts, video stats, anchor titles & URLs | Retrieved from API | Deterministic math; YouTube publicly rounds subscriber counts |
 | Extracted emails & `Name (model-inferred)` | Unverified (`FOUND_PUBLIC`) | Regex-extracted (`null` name -> `"Hi there,"`); no SMTP check |
 
 ## Observed Results (Saved Live Runs)
-Aggregate counts from saved `LIVE_API` runs in `out/run_*.json` (range `10k-100k` subs, views ER >= `2.0%`):
+Aggregate counts from saved `LIVE_API` runs in `out/run_*.json` (local, not committed; range `10k-100k` subs, views ER >= `2.0%`):
 - **Skincare (`Indian skincare clean beauty`, initial channel search):** 15 examined -> 0 qualified, 0 review, 15 rejected.
 - **Skincare (`Indian skincare`, run 1):** 47 found, 10 in range, 10 examined -> 2 qualified, 3 review, 5 rejected (shortfall: 25 below min subs, 12 above max, 3 low ER, 2 brand, 1 low relevance).
 - **Footwear (`Indian running and fitness`):** 61 found, 17 in range, 15 examined -> 1 qualified, 1 review, 13 rejected (shortfall: 26 below min subs, 18 above max, 11 low ER, 2 low relevance).
 - **Skincare (`Indian skincare`, run 2):** 96 found, 25 in range, 15 examined -> 1 qualified, 1 review, 13 rejected, 2 emails found (shortfall: 44 below min subs, 27 above max, 12 low ER, 2 low relevance).
 
-## Evaluation (`evals/results/eval_20261207_120300.json`)
-- **Run config:** `openai/gpt-6-luna` on `gateway.nonprod.gravity.fast`, `temperature = default (0.3)`, `repeats = 3`, `13` creators labelled by one person (`12` model-judged, `1` deterministic rule-decided).
-- **Agreement & stability:** majority-vote agreement `75.0%` (`0` unclear ties), per-repeat agreement `91.7%` (`11/12`), `66.7%` (`8/12`), `66.7%` (`8/12`), stability `66.7%`, flips `REVIEW<->FAIL=2`, `PASS<->REVIEW=2`, `PASS<->FAIL=0`, largest score spread `1.5` (mean pairwise abs diff `0.528`). Rule-decided (`1` creator, ER `1.87%` < `2.0%`) is excluded from model agreement as a policy question.
-- Thresholds (`7.0`/`4.0`) were not tuned on this set, and 12 model-judged creators is too small a sample to call an accuracy. No `temperature=0` evaluation run has been saved yet in `evals/results/`.
+## Evaluation (local runs; `evals/results/` is gitignored)
+Model `openai/gpt-6-luna` via the Gravity gateway, `repeats = 3`, `13` creators labelled by one person (`12` model-judged, `1` deterministic rule-decided). The rule-decided creator (ER `1.87%` < `2.0%`) is excluded from model agreement as a policy question.
+
+| Run | Temperature | Majority-vote agreement | Per-repeat agreement | Stability | Flips |
+|---|---|---|---|---|---|
+| `eval_20261207_120300` | default (0.3) | 75.0% (0 unclear ties) | 91.7% (11/12), 66.7% (8/12), 66.7% (8/12) | 66.7% | REVIEW<->FAIL 2, PASS<->REVIEW 2, PASS<->FAIL 0 |
+| `eval_20261207_123009` | 0 | 75.0% (0 unclear ties) | 75.0% (9/12), 75.0% (9/12), 66.7% (8/12) | 91.7% | REVIEW<->FAIL 1, PASS<->REVIEW 0, PASS<->FAIL 0 |
+
+- Setting temperature to 0 raised decision stability from 66.7% to 91.7% and lowered the mean pairwise score difference from `0.528` to `0.428`. Agreement with the human labels did not change.
+- The same 3 creators disagree in both runs: the human label is REVIEW and the model decides PASS. No PASS<->FAIL flips occurred, and all 5 human FAIL labels were matched.
+- Thresholds (`7.0`/`4.0`) were not tuned on this set, and 12 model-judged creators labelled by one person is too small a sample to call an accuracy.
 
 ## Known Limitations & References
 - Queries YouTube Data API v3 only; reads descriptions rather than About-tab external links; never bypasses reCAPTCHA email gates; hosted state uses `gravity.memory` when hosted while local state uses SQLite (`data/creators.db`).
