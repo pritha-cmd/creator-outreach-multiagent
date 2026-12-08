@@ -537,6 +537,7 @@ async def test_reviewer_feedback_memory_hosted_sanitized_scoped_and_ignores_host
 # ---------------------------------------------------------------------------
 # Item C: Evaluation harness (snapshot export without emails/keys, labels.csv, eval_run.py)
 # ---------------------------------------------------------------------------
+@pytest.mark.skipif(not (ROOT_DIR / "evals" / "labels.csv").exists(), reason="evals/labels.csv is private (gitignored) and not in the repo")
 def test_snapshot_export_labels_csv_and_eval_run_with_fake_llm(tmp_path):
     from evals.snapshot_utils import save_eval_snapshot
 
