@@ -23,7 +23,7 @@ data/*.db
 *.db-shm
 
 # Gravity local runtime artifacts
-.gravity/runs/
+.gravity/
 
 # Generated Phase 5/7 run reports & local eval artifacts
 out/
