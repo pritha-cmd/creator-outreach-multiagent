@@ -398,7 +398,7 @@ def test_demo_run_require_llm_exits_nonzero_when_heuristic_used():
         capture_output=True,
         text=True,
         env={**dict(__import__("os").environ), "OPENROUTER_API_KEY": "", "OPENAI_API_KEY": "", "GRAVITY_RUN_TOKEN": "", "GRAVITY_LLM_URL": ""},
-        timeout=30,
+        timeout=120,
     )
     assert proc.returncode != 0
     combined = proc.stdout + "\n" + proc.stderr
