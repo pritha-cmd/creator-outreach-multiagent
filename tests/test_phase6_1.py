@@ -355,6 +355,7 @@ def test_demo_run_estimate_quota_and_guard_for_snapshot_handles():
 # ---------------------------------------------------------------------------
 # Items 3 & 4: Brief JSONs, labels.csv, evals/README.md
 # ---------------------------------------------------------------------------
+@pytest.mark.skipif(not (ROOT_DIR / "evals" / "labels.csv").exists(), reason="evals/labels.csv is private (gitignored) and not in the repo")
 def test_eval_briefs_labels_and_readme_exist():
     derma = json.loads((ROOT_DIR / "evals" / "briefs" / "dermaglow.json").read_text(encoding="utf-8"))
     stride = json.loads((ROOT_DIR / "evals" / "briefs" / "stridewell.json").read_text(encoding="utf-8"))
