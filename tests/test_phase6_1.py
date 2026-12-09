@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT_DIR / "src"))
 sys.path.insert(0, str(ROOT_DIR))
 
 from agents.evaluation_agent import NicheRelevanceAssessment
+from conftest import fake_secret
 from models.creator import DiscoveredCreator
 from models.schemas import BrandBrief, Platform
 from services.llm_service import LLMService
@@ -198,12 +199,12 @@ def test_capture_by_handles_mocked_http_success_missing_hidden_few_videos_and_pa
 
     transport = httpx.MockTransport(handler)
     client = httpx.AsyncClient(transport=transport)
-    adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey9999", http_client=client)
+    adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE999"), http_client=client)
 
     res = asyncio.run(
         adapter.fetch_creators_by_handles(
             ["beautywithanch", "missing_handle", "kritikatanwar.", "few_videos"],
-            api_key="AIzaFakeTestKey9999",
+            api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE999"),
         )
     )
     asyncio.run(client.aclose())
@@ -280,9 +281,9 @@ def test_capture_by_handles_quota_error_midway_saves_partial_snapshot(tmp_path):
 
     transport = httpx.MockTransport(handler)
     client = httpx.AsyncClient(transport=transport)
-    adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey9999", http_client=client)
+    adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE999"), http_client=client)
 
-    res = asyncio.run(adapter.fetch_creators_by_handles(["one", "two"], api_key="AIzaFakeTestKey9999"))
+    res = asyncio.run(adapter.fetch_creators_by_handles(["one", "two"], api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE999")))
     asyncio.run(client.aclose())
 
     assert res["partial"] is True

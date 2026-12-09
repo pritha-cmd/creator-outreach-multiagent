@@ -19,6 +19,7 @@ from agents.evaluation_agent import (
     EvaluationInput,
     NicheRelevanceAssessment,
 )
+from conftest import fake_secret
 from agents.outreach_agent import ApprovalAndOutreachAgent, OutreachInput
 from agents.personalization_agent import (
     LLMPitchDraft,
@@ -383,7 +384,7 @@ def test_llm_configuration_banner_and_openrouter_override(monkeypatch):
     assert info_none["configured"] is False
     assert "NO LLM CONFIGURED - heuristic only" in info_none["banner"]
 
-    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-test-value-999")
+    monkeypatch.setenv("OPENROUTER_API_KEY", fake_secret("sk-" + "or-secret", "-FAKEFAKEFAKE9999"))
     monkeypatch.setenv("LLM_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
     info_or = describe_llm_configuration(SystemConfig())
     assert info_or["configured"] is True

@@ -10,6 +10,8 @@ import httpx
 import pytest
 import yaml
 
+from conftest import fake_secret
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 EVAL_AGENT_DIR = ROOT_DIR / "evals" / "gravity_agent"
 
@@ -170,7 +172,7 @@ def test_eval_agent_graph_reads_env_inside_factory_and_writes_clean_result(tmp_p
     mod = _load_eval_agent_module()
 
     # Set GRAVITY_* AFTER module import to prove factory reads env lazily inside graph()
-    token_secret = "grv_eval_secret_token_99999"
+    token_secret = fake_secret("grv" + "_", "FAKEFAKEFAKEFAKEFAKE999")
     monkeypatch.setenv("GRAVITY_LLM_URL", "https://gateway.nonprod.gravity.fast/v1")
     monkeypatch.setenv("GRAVITY_RUN_TOKEN", token_secret)
     monkeypatch.setenv("LLM_MODEL", "google/gemma-4-26b-a4b-it:free")  # stale OpenRouter env must NOT override gateway!

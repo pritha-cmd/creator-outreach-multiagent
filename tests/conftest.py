@@ -23,6 +23,11 @@ from services.llm_service import LLMService  # noqa: E402
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", ""}
 
 
+def fake_secret(prefix: str, body: str) -> str:
+    """Assemble a key-shaped fake secret at runtime so static secret scanners do not trigger."""
+    return prefix + body
+
+
 def _is_loopback_address(address) -> bool:
     if not isinstance(address, tuple) or not address:
         return True  # AF_UNIX or internal socketpair

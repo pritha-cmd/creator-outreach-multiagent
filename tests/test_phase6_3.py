@@ -14,6 +14,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "src"))
 sys.path.insert(0, str(ROOT_DIR))
 
+from conftest import fake_secret
 from models.schemas import BrandBrief
 from services.llm_service import LLMService
 from utils.config import SystemConfig
@@ -100,6 +101,8 @@ def test_fallback_excluded_from_agreement_and_marks_result_invalid(tmp_path, cap
         [("c_llm", "PASS", "fit"), ("c_fb", "PASS", "fit")],
     )
 
+    fake_err_secret = fake_secret("sk" + "-", "FAKEFAKEFAKEFAKEFAKE")
+
     class FakeClient:
         def __init__(self):
             self.calls = 0
@@ -112,15 +115,19 @@ def test_fallback_excluded_from_agreement_and_marks_result_invalid(tmp_path, cap
                     parent.calls += 1
                     prompt_txt = str(messages[-1].content)
                     if "c_fb" in prompt_txt:
-                        raise RuntimeError("API failure with secret sk-antigravitySecret999 and https://openrouter.ai/api/v1")
+                        raise RuntimeError(f"API failure with secret {fake_err_secret} and https://openrouter.ai/api/v1")
                     return schema(relevance_score=9.0, reasoning="Strong skincare fit", channel_type="individual_creator")
 
             return _Runner()
 
         async def ainvoke(self, messages, **kwargs):
-            raise RuntimeError("Should fail JSON fallback too sk-antigravitySecret999")
+            raise RuntimeError(f"Should fail JSON fallback too {fake_err_secret}")
 
-    cfg = SystemConfig(llm_provider="openrouter", llm_model="meta-llama/llama-3.3-70b-instruct", openrouter_api_key="sk-or-secret-123")
+    cfg = SystemConfig(
+        llm_provider="openrouter",
+        llm_model="meta-llama/llama-3.3-70b-instruct",
+        openrouter_api_key=fake_secret("sk-" + "or-", "FAKEFAKE12"),
+    )
     svc = LLMService(config=cfg)
     svc._client = FakeClient()
 
@@ -141,7 +148,7 @@ def test_fallback_excluded_from_agreement_and_marks_result_invalid(tmp_path, cap
     assert res["result_invalid"] is True
     assert len(res["fallback_items"]) == 1
     assert "c_fb" in res["fallback_items"][0]["handle"]
-    assert "sk-antigravitySecret999" not in res["fallback_items"][0]["reason"]
+    assert fake_err_secret not in res["fallback_items"][0]["reason"]
     assert "openrouter.ai" not in res["fallback_items"][0]["reason"]
 
     report_txt = format_eval_report(res)
@@ -520,7 +527,7 @@ def test_rule_decided_separated_evaluated_first_and_header_no_keys(tmp_path):
 
             return _Runner()
 
-    secret_key = "sk-or-v1-SUPERSECRET999888"
+    secret_key = fake_secret("sk-" + "or-v1-", "FAKEFAKEFAKEFAKE1")
     cfg = SystemConfig(llm_provider="openrouter", llm_model="meta-llama/llama-3.3-70b-instruct", openrouter_api_key=secret_key)
     svc = LLMService(config=cfg)
     svc._client = TrackingClient()

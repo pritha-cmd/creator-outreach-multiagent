@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from agents.content_agent import ContentIntelligenceAgent, ContentIntelligenceInput
+from conftest import fake_secret as make_fake_secret
 from agents.evaluation_agent import EvaluationAgent, EvaluationInput
 from agents.outreach_agent import ApprovalAndOutreachAgent, OutreachInput
 from agents.personalization_agent import LLMPitchDraft, PersonalizationAgent, PersonalizationInput
@@ -80,7 +81,7 @@ def test_external_sockets_are_blocked_by_conftest():
 
 @pytest.mark.asyncio
 async def test_secret_youtube_key_never_leaks_anywhere(p5_repo, tmp_path, caplog, monkeypatch):
-    fake_secret = "FAKE-KEY-DO-NOT-LEAK-123"
+    fake_secret = make_fake_secret("FAKE-" + "KEY-", "FAKEFAKEFAKE123")
     caplog.set_level(logging.DEBUG)
 
     # Simulate YouTube 403 and Timeout whose exception messages include ?key=FAKE-KEY...

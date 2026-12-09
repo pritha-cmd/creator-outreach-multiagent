@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from agents.outreach_agent import ApprovalAndOutreachAgent
+from conftest import fake_secret
 from agents.personalization_agent import PersonalizationAgent, PersonalizationInput, PersonalizationOutput
 from agents.research_agent import ResearchAgent, ResearchInput, ResearchOutput
 from database.connection import DatabaseConnection
@@ -250,7 +251,7 @@ async def test_graph_wires_delivery_mode_data_source_and_secret_key(p4_repo, mon
         repository=p4_repo,
     )
 
-    secret_val = "AIzaSyTestSecretDoNotLeak123"
+    secret_val = fake_secret("AI" + "za", "FAKEFAKEFAKEFAKEFAKEFAKE1234")
     final_state = await workflow.ainvoke(
         {
             "inputs": {

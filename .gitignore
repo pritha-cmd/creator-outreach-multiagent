@@ -44,3 +44,4 @@ evals/gravity_agent/.gravity/
 !docs/reference/Gravity.getting-started.md
 !docs/reference/problem-to-agent.md
 
+build/

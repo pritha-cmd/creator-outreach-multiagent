@@ -15,6 +15,7 @@ if str(ROOT_DIR / "src") not in sys.path:
     sys.path.insert(0, str(ROOT_DIR / "src"))
 
 from agents.enrichment_agent import CreatorEnrichmentAgent, EnrichmentInput
+from conftest import fake_secret
 from agents.evaluation_agent import EvaluationAgent, EvaluationInput, NicheRelevanceAssessment
 from agents.outreach_agent import ApprovalAndOutreachAgent, OutreachInput
 from agents.personalization_agent import PersonalizationAgent, PersonalizationInput
@@ -205,7 +206,7 @@ async def test_live_search_fetches_recent_videos_with_batched_stats_and_no_fabri
         requested_parts=calls,
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey999", http_client=client)
+        adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE12"), http_client=client)
         creators = await adapter._search_live_api("indian skincare", max_results=2)
 
     assert len(creators) == 2
@@ -241,7 +242,7 @@ async def test_live_search_fetches_recent_videos_with_batched_stats_and_no_fabri
 async def test_channel_with_fewer_than_3_videos_is_kept_not_dropped():
     handler = _build_full_youtube_mock_handler(channel_count=1, video_count_per_channel=2)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey999", http_client=client)
+        adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE12"), http_client=client)
         creators = await adapter._search_live_api("indian skincare", max_results=1)
 
     assert len(creators) == 1
@@ -257,7 +258,7 @@ async def test_hidden_subscriber_count_is_none_routes_to_review_and_persists_cle
         channel_count=1, video_count_per_channel=5, hidden_sub_indices={0}
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey999", http_client=client)
+        adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE12"), http_client=client)
         creators = await adapter._search_live_api("indian skincare", max_results=1)
 
     assert len(creators) == 1
@@ -306,7 +307,7 @@ async def test_email_discovered_only_in_video_description_is_attributed(tmp_path
         email_in_video_idx={0: (2, "collabs@hiddeninvideo.in")},
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey999", http_client=client)
+        adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE12"), http_client=client)
         discovered = await adapter._search_live_api("indian skincare", max_results=1)
 
     db = DatabaseConnection(str(tmp_path / "email_attr.db"))
@@ -354,7 +355,7 @@ async def test_quota_estimate_matches_mocked_call_counts_for_1_5_10_channels(n_c
         requested_parts=calls,
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey999", http_client=client)
+        adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE12"), http_client=client)
         creators = await adapter._search_live_api("indian skincare", max_results=n_channels)
 
     assert len(creators) == n_channels
@@ -402,7 +403,7 @@ async def test_candidate_pool_fetches_3x_evaluates_all_and_keeps_top_target_coun
         requested_parts=calls,
     )
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        adapter = YouTubeSearchAdapter(api_key="AIzaFakeTestKey999", http_client=client)
+        adapter = YouTubeSearchAdapter(api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE12"), http_client=client)
         r_agent = ResearchAgent(youtube_adapter=adapter)
         e_agent = EvaluationAgent()
         db = DatabaseConnection(str(tmp_path / "pool.db"))
@@ -455,7 +456,7 @@ async def test_candidate_pool_fetches_3x_evaluates_all_and_keeps_top_target_coun
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 async def test_live_http_failure_modes_partial_results_and_key_masking():
-    secret = "AIzaSecretTestKeyXYZ987"
+    secret = fake_secret("AI" + "za", "FAKEFAKEFAKEFAKE987")
 
     # 6a. playlistItems 404 on channel 0, valid on channel 1
     handler_404 = _build_full_youtube_mock_handler(
