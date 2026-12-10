@@ -121,6 +121,7 @@ async def graph(
             "model": raw.get("model", "unknown"),
             "provider_host": raw.get("provider_host", "unknown"),
             "temperature_used": raw.get("temperature_used", "default (0.3)"),
+            "prompt_hash": raw.get("prompt_hash", "unknown"),
             "repeats": raw.get("repeats", repeats),
             "evaluated_of_total": f"{raw.get('evaluated_labelled', 0)} of {raw.get('model_judged_count', 0)}",
             "agreement_pct": raw.get("agreement_pct", 0.0),

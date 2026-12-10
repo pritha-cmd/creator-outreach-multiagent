@@ -276,7 +276,7 @@ Creator Context:
 - Selected Anchor Video: {anchor.title if anchor else 'N/A'}
 
 Provide:
-1. display_name: The individual creator's real personal name ONLY if the channel title, description, or video titles clearly show one (e.g., "Bala" for "Run With Bala", "Meera Nair" for "Meera Nair Gear"). Strip emoji/decoration. NEVER guess or return generic category/channel words; return null if uncertain.
+1. display_name: The individual creator's real personal name ONLY if the channel title, description, or video titles clearly show one (e.g., "Jordan" for "Run With Jordan", "Meera Nair" for "Meera Nair Gear"). Strip emoji/decoration. NEVER guess or return generic category/channel words; return null if uncertain.
 2. own_brand_signal: One of "none", "possible", or "likely" — flag creators who appear to own, be launching, or sell competing products in {brief.product_category}.
 3. own_brand_evidence: If own_brand_signal is not "none", cite the exact video title, URL, or description snippet; else null.
 4. promotes_competitors: One of "none", "possible", or "likely" — flag creators who appear to sponsor or actively promote direct competitors in {brief.product_category}.

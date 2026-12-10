@@ -6,6 +6,7 @@ Classifies creators into PASS, REVIEW, or FAIL categories.
 """
 
 import asyncio
+import hashlib
 import time
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
@@ -28,6 +29,54 @@ from utils.logging import ExecutionStep, logger
 
 LLM_PASS_MIN_SCORE = 7.0
 LLM_REVIEW_MIN_SCORE = 4.0
+
+EVALUATION_SYSTEM_PROMPT = (
+    "You are an objective influencer marketing analyst. "
+    "Never invent facts or video topics. Evaluate strictly based on the provided creator profile."
+)
+
+EVALUATION_PROMPT_TEMPLATE = """
+Evaluate the brand fit and niche relevance of this creator for a brand collaboration.
+
+Brand Name: {brand_name}
+Brand Description: {brand_description}
+Product Category: {product_category}
+Target Niche: {target_niche}
+Target Country: {target_country}
+
+Creator Details:
+- Channel Title: {channel_title}
+- Channel Handle: @{channel_handle}
+- Description: {description}
+- Recent Content Titles: {recent_titles}
+
+Provide:
+1. relevance_score: Float between 0.0 and 10.0 (where 10.0 is perfect alignment).
+2. reasoning: 1-2 sentence evidence-based justification referencing actual channel topic or video titles.
+3. is_safe_for_brand: Boolean indicating if content is free of obvious brand-safety hazards.
+4. channel_type: One of "individual_creator", "brand_or_business", or "unclear".
+   Channel type classification examples:
+   - individual_creator:
+     * "Sample Runner Diaries" — individual sharing personal training vlogs and independent product tests.
+     * "Meera's Tech Lab" — solo reviewer demonstrating hands-on setups and tutorials.
+   - brand_or_business:
+     * "Acme Gear Official" — brand storefront uploading product commercials and promos.
+     * "Studio Craft - Internal" — corporate retailer or D2C company account.
+   - unclear:
+     * "Daily Top Picks Clips" — generic repost/compilation hub with minimal bio.
+     * "Trending Finds IN" — ambiguous aggregator account without clear solo creator identity.
+"""
+
+
+def get_evaluation_prompt_hash(
+    prompt_template: Optional[str] = None,
+    system_prompt: Optional[str] = None,
+) -> str:
+    """Return the first 8 hex chars of sha256 for the evaluation prompt template."""
+    tmpl = EVALUATION_PROMPT_TEMPLATE if prompt_template is None else prompt_template
+    sys_p = EVALUATION_SYSTEM_PROMPT if system_prompt is None else system_prompt
+    payload = f"{sys_p}\n{tmpl}"
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:8]
 
 
 def build_shortfall_explanation(
@@ -428,41 +477,18 @@ class EvaluationAgent:
         """Invokes LLM for semantic alignment assessment with deterministic keyword fallback."""
         recent_titles = [v.get("title", "") for v in candidate.recent_content_samples[:5]]
 
-        prompt = f"""
-Evaluate the brand fit and niche relevance of this creator for a brand collaboration.
-
-Brand Name: {brief.brand_name}
-Brand Description: {brief.brand_description}
-Product Category: {brief.product_category}
-Target Niche: {brief.target_niche}
-Target Country: {brief.target_country}
-
-Creator Details:
-- Channel Title: {candidate.title}
-- Channel Handle: @{candidate.handle}
-- Description: {candidate.description}
-- Recent Content Titles: {recent_titles}
-
-Provide:
-1. relevance_score: Float between 0.0 and 10.0 (where 10.0 is perfect alignment).
-2. reasoning: 1-2 sentence evidence-based justification referencing actual channel topic or video titles.
-3. is_safe_for_brand: Boolean indicating if content is free of obvious brand-safety hazards.
-4. channel_type: One of "individual_creator", "brand_or_business", or "unclear".
-   Channel type classification examples:
-   - individual_creator:
-     * "Run With Bala" — individual sharing personal training vlogs and independent product tests.
-     * "Meera's Tech Lab" — solo reviewer demonstrating hands-on setups and tutorials.
-   - brand_or_business:
-     * "Acme Gear Official" — brand storefront uploading product commercials and promos.
-     * "Studio Craft - Internal" — corporate retailer or D2C company account.
-   - unclear:
-     * "Daily Top Picks Clips" — generic repost/compilation hub with minimal bio.
-     * "Trending Finds IN" — ambiguous aggregator account without clear solo creator identity.
-"""
-        system_prompt = (
-            "You are an objective influencer marketing analyst. "
-            "Never invent facts or video topics. Evaluate strictly based on the provided creator profile."
+        prompt = EVALUATION_PROMPT_TEMPLATE.format(
+            brand_name=brief.brand_name,
+            brand_description=brief.brand_description,
+            product_category=brief.product_category,
+            target_niche=brief.target_niche,
+            target_country=brief.target_country,
+            channel_title=candidate.title,
+            channel_handle=candidate.handle,
+            description=candidate.description,
+            recent_titles=recent_titles,
         )
+        system_prompt = EVALUATION_SYSTEM_PROMPT
 
         try:
             res = await self.llm_service.generate_structured(

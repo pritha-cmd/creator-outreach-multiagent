@@ -154,10 +154,12 @@ def test_unsupported_temperature_classified_not_retried_and_stops_preflight(tmp_
 # Item 3: Cache key includes temperature ("default" vs numeric) & legacy reuse
 # ---------------------------------------------------------------------------
 def test_cache_key_separates_temperature_zero_from_default_and_reuses_legacy(tmp_path):
+    from agents.evaluation_agent import get_evaluation_prompt_hash
     from scripts.eval_run import run_evaluation_harness
 
     snaps, lbl = _write_p67_fixture(tmp_path)
     cache_file = tmp_path / "cache.jsonl"
+    current_prompt_hash = get_evaluation_prompt_hash()
 
     # Seed legacy cache entries (no "temperature" field, no "channel_type" field) for openrouter/m1
     legacy_rows = [
@@ -167,6 +169,7 @@ def test_cache_key_separates_temperature_zero_from_default_and_reuses_legacy(tmp
             "repeat": 0,
             "provider_host": "openrouter.ai",
             "model": "m1",
+            "prompt_hash": current_prompt_hash,
             "decision": "FAIL",
             "score": 2.5,
             "reasoning_source": "LLM",
@@ -179,6 +182,7 @@ def test_cache_key_separates_temperature_zero_from_default_and_reuses_legacy(tmp
             "repeat": 0,
             "provider_host": "openrouter.ai",
             "model": "m1",
+            "prompt_hash": current_prompt_hash,
             "decision": "FAIL",
             "score": 8.0,
             "reasoning_source": "LLM",
@@ -246,6 +250,7 @@ def test_cache_key_separates_temperature_zero_from_default_and_reuses_legacy(tmp
 # Items 4 & 5: channel_type legacy text, FAIL causes, temperature_used, score spreads & mean abs diff
 # ---------------------------------------------------------------------------
 def test_channel_type_legacy_label_fail_causes_and_score_spread_summary(tmp_path):
+    from agents.evaluation_agent import get_evaluation_prompt_hash
     from scripts.eval_run import format_eval_report, run_evaluation_harness
 
     snaps, lbl = _write_p67_fixture(tmp_path)
@@ -260,6 +265,7 @@ def test_channel_type_legacy_label_fail_causes_and_score_spread_summary(tmp_path
                 "repeat": 0,
                 "provider_host": "openrouter.ai",
                 "model": "m1",
+                "prompt_hash": get_evaluation_prompt_hash(),
                 "decision": "FAIL",
                 "score": 2.0,
                 "reasoning_source": "LLM",
@@ -374,6 +380,130 @@ def test_eval_agent_forwards_temperature_input_and_outputs_summary_fields(tmp_pa
     )
     res = out["result"]
     assert res["temperature_used"] == "0.0"
+    assert len(str(res["prompt_hash"])) == 8
     assert "largest_score_spread" in res
     assert "mean_abs_score_diff" in res
+
+
+# ---------------------------------------------------------------------------
+# Phase 7.2: Prompt hash cache invalidation & de-contamination checks
+# ---------------------------------------------------------------------------
+def test_prompt_hash_invalidates_cache_on_one_char_change_and_rejects_legacy_prompt(tmp_path, monkeypatch):
+    import agents.evaluation_agent as eval_mod
+    from agents.evaluation_agent import EVALUATION_PROMPT_TEMPLATE, get_evaluation_prompt_hash
+    from scripts.eval_run import _load_cache, format_eval_report, run_evaluation_harness
+
+    snaps, lbl = _write_p67_fixture(tmp_path)
+    cache_file = tmp_path / "cache.jsonl"
+
+    # Seed an entry WITHOUT prompt_hash -> must load as "legacy-prompt" and NEVER be reused
+    cache_file.write_text(
+        json.dumps(
+            {
+                "snapshot": "dermaglow_botanics_2026-12-07_p67.json",
+                "handle": "creator_score_fail",
+                "repeat": 0,
+                "provider_host": "openrouter.ai",
+                "model": "m1",
+                "temperature": "0.0",
+                "decision": "FAIL",
+                "score": 1.0,
+                "reasoning_source": "LLM",
+                "parse_mode": "strict",
+                "reason": "legacy without prompt_hash",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    loaded = _load_cache(cache_file)
+    assert any(k[-1] == "legacy-prompt" for k in loaded)
+
+    class CountClient:
+        def __init__(self):
+            self.calls = 0
+
+        def with_structured_output(self, schema):
+            parent = self
+
+            class _R:
+                async def ainvoke(self, messages):
+                    parent.calls += 1
+                    return schema(relevance_score=2.5, reasoning="off topic", channel_type="individual_creator")
+
+            return _R()
+
+    # 1. Run with current prompt -> misses legacy-prompt entry, writes new entries with 8-char prompt_hash
+    h1 = get_evaluation_prompt_hash()
+    assert len(h1) == 8 and all(c in "0123456789abcdef" for c in h1)
+    svc = LLMService(config=SystemConfig(llm_provider="openrouter", llm_model="m1", openrouter_api_key="or-x"), temperature=0.0)
+    c1 = CountClient()
+    svc._client = c1
+    res1 = asyncio.run(
+        run_evaluation_harness(
+            labels_path=lbl,
+            snapshots_dir=snaps,
+            repeats=1,
+            llm_service=svc,
+            cache_path=cache_file,
+            min_interval=0.0,
+            db_path=tmp_path / "e_p1.db",
+        )
+    )
+    assert res1["cache_hits"] == 0
+    assert c1.calls == 2
+    assert res1["prompt_hash"] == h1
+    assert f"Prompt: {h1}" in format_eval_report(res1)
+
+    # 2. Unchanged prompt -> hits cache for both creators (0 model calls)
+    c2 = CountClient()
+    svc._client = c2
+    res2 = asyncio.run(
+        run_evaluation_harness(
+            labels_path=lbl,
+            snapshots_dir=snaps,
+            repeats=1,
+            llm_service=svc,
+            cache_path=cache_file,
+            min_interval=0.0,
+            db_path=tmp_path / "e_p2.db",
+        )
+    )
+    assert res2["cache_hits"] == 2
+    assert c2.calls == 0
+
+    # 3. Change ONE character in EVALUATION_PROMPT_TEMPLATE -> hash changes & cache misses
+    monkeypatch.setattr(eval_mod, "EVALUATION_PROMPT_TEMPLATE", EVALUATION_PROMPT_TEMPLATE + " ")
+    h3 = get_evaluation_prompt_hash()
+    assert len(h3) == 8 and h3 != h1
+
+    c3 = CountClient()
+    svc._client = c3
+    res3 = asyncio.run(
+        run_evaluation_harness(
+            labels_path=lbl,
+            snapshots_dir=snaps,
+            repeats=1,
+            llm_service=svc,
+            cache_path=cache_file,
+            min_interval=0.0,
+            db_path=tmp_path / "e_p3.db",
+        )
+    )
+    assert res3["cache_hits"] == 0
+    assert c3.calls == 2
+    assert res3["prompt_hash"] == h3
+    assert f"Prompt: {h3}" in format_eval_report(res3)
+
+
+def test_evaluation_and_content_prompts_exclude_real_eval_channel_names():
+    from agents.evaluation_agent import EVALUATION_PROMPT_TEMPLATE
+
+    eval_src = (ROOT_DIR / "src" / "agents" / "evaluation_agent.py").read_text(encoding="utf-8")
+    content_src = (ROOT_DIR / "src" / "agents" / "content_agent.py").read_text(encoding="utf-8")
+    assert "Run With Bala" not in EVALUATION_PROMPT_TEMPLATE
+    assert "Sample Runner Diaries" in EVALUATION_PROMPT_TEMPLATE
+    for src_text in (eval_src, content_src):
+        assert "Run With Bala" not in src_text
+        assert "RunWithBala" not in src_text
 

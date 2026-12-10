@@ -22,6 +22,7 @@ from agents.evaluation_agent import (
     EvaluationAgent,
     EvaluationInput,
     NicheRelevanceAssessment,
+    get_evaluation_prompt_hash,
 )
 from database.connection import DatabaseConnection
 from database.migrations import init_database
@@ -217,7 +218,9 @@ def _cache_key(
     model: str,
     provider_host: str = "",
     temperature_tag: str = "default",
-) -> tuple[str, str, int, str, str, str]:
+    prompt_hash: str = "legacy-prompt",
+) -> tuple[str, str, int, str, str, str, str]:
+    normalized_prompt_hash = str(prompt_hash or "").strip() or "legacy-prompt"
     return (
         snapshot,
         handle.strip().lstrip("@").lower(),
@@ -225,13 +228,14 @@ def _cache_key(
         provider_host.strip().lower(),
         model,
         temperature_tag,
+        normalized_prompt_hash,
     )
 
 
 def _load_cache(
     cache_path: Optional[Path], default_host: str = ""
-) -> dict[tuple[str, str, int, str, str, str], dict[str, Any]]:
-    entries: dict[tuple[str, str, int, str, str, str], dict[str, Any]] = {}
+) -> dict[tuple[str, str, int, str, str, str, str], dict[str, Any]]:
+    entries: dict[tuple[str, str, int, str, str, str, str], dict[str, Any]] = {}
     if cache_path is None or not Path(cache_path).exists():
         return entries
     for line in Path(cache_path).read_text(encoding="utf-8").splitlines():
@@ -244,6 +248,7 @@ def _load_cache(
             continue
         if rec.get("reasoning_source") != "LLM":
             continue
+        raw_prompt_hash = str(rec.get("prompt_hash") or "").strip()
         key = _cache_key(
             str(rec.get("snapshot", "")),
             str(rec.get("handle", "")),
@@ -251,6 +256,7 @@ def _load_cache(
             str(rec.get("model", "")),
             str(rec.get("provider_host", default_host)),
             _normalize_cached_temp(rec.get("temperature")),
+            raw_prompt_hash or "legacy-prompt",
         )
         entries[key] = rec
     return entries
@@ -327,6 +333,7 @@ async def run_evaluation_harness(
 
     provider_name, provider_host, model_name = _resolve_provider_and_model(llm_service, source_desc, allow_heuristic)
     temp_cache_tag, temperature_used = _temp_cache_tag_and_display(llm_service)
+    prompt_hash = get_evaluation_prompt_hash()
     sleeper = sleep_fn or asyncio.sleep
     clock = time_fn or time.monotonic
     heuristic_only_mode = bool(allow_heuristic and provider_name == "heuristic")
@@ -520,6 +527,7 @@ async def run_evaluation_harness(
                     model_name,
                     provider_host=provider_host,
                     temperature_tag=temp_cache_tag,
+                    prompt_hash=prompt_hash,
                 )
                 cached = cache_entries.get(key)
                 if cached is not None:
@@ -616,6 +624,7 @@ async def run_evaluation_harness(
                             "provider_host": provider_host,
                             "model": model_name,
                             "temperature": temp_cache_tag,
+                            "prompt_hash": prompt_hash,
                             "decision": pred,
                             "score": sc_val,
                             "channel_type": ch_type,
@@ -879,6 +888,7 @@ async def run_evaluation_harness(
         "provider_host": provider_host,
         "model": model_name,
         "temperature_used": temperature_used,
+        "prompt_hash": prompt_hash,
         "largest_score_spread": largest_score_spread,
         "mean_abs_score_diff": mean_abs_score_diff,
         "allow_heuristic": allow_heuristic,
@@ -934,6 +944,7 @@ def format_eval_report(res: dict[str, Any]) -> str:
     lines.append(
         f"[eval_run] Model: {res.get('model', 'unknown')} | Provider: {res.get('provider', 'unknown')} "
         f"(host={res.get('provider_host', 'unknown')}) | Temperature: {res.get('temperature_used', 'default (0.3)')} | "
+        f"Prompt: {res.get('prompt_hash', 'unknown')} | "
         f"Repeats: {res.get('repeats', 1)} | Model calls: {res.get('model_calls_made', 0)} "
         f"(max/creator={res.get('max_calls_per_creator', 0)}) | Cache hits: {res.get('cache_hits', 0)} | "
         f"Preflight: {pf_txt} | Status: {res.get('status', 'COMPLETE')}"
