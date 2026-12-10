@@ -58,14 +58,14 @@ def _brief(brand_name: str = "DermaGlow Botanics", offer: str | None = None) -> 
 
 
 def _creator(
-    cid: str = "c_anch",
-    title: str = "Beauty With Anch ♥️",
+    cid: str = "c_sample_a",
+    title: str = "Sample Creator A ♥️",
     channel_type: str = "individual_creator",
     email: str | None = None,
-    description: str = "Clean skincare routines. IG: https://instagram.com/beautywithanch",
+    description: str = "Clean skincare routines. IG: https://instagram.com/sample_creator_a",
     anchor_title: str = "My Minimalist Barrier Repair Morning Routine",
-    anchor_url: str = "https://www.youtube.com/watch?v=anch01",
-    sample_desc: str = "Linktree: https://linktr.ee/beautywithanch",
+    anchor_url: str = "https://www.youtube.com/watch?v=sample_a01",
+    sample_desc: str = "Linktree: https://linktr.ee/sample_creator_a",
 ) -> Creator:
     return Creator(
         id=cid,
@@ -131,16 +131,16 @@ def _report_for(
 
 
 # ---------------------------------------------------------------------------
-# Item 1: Creator display_name resolution (LLM null / "Anch" / "Himi Khandelwal" / heuristic null)
+# Item 1: Creator display_name resolution (LLM null / "Avery" / "Himi Khandelwal" / heuristic null)
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "title,display_name,channel_type,expected_greeting,expected_subj_sub,forbidden_greeting",
     [
-        ("Beauty With Anch ♥️", None, "individual_creator", "Hi there,", "Collaboration idea: DermaGlow Botanics x your", "Hi Beauty,"),
-        ("Beauty With Anch ♥️", "Anch", "individual_creator", "Hi Anch,", "Collab idea for Anch: DermaGlow Botanics", "Hi Beauty,"),
+        ("Sample Creator A ♥️", None, "individual_creator", "Hi there,", "Collaboration idea: DermaGlow Botanics x your", "Hi Sample,"),
+        ("Sample Creator A ♥️", "Avery", "individual_creator", "Hi Avery,", "Collab idea for Avery: DermaGlow Botanics", "Hi Sample,"),
         ("Himi Khandelwal Skincare", "Himi Khandelwal", "individual_creator", "Hi Himi,", "Collab idea for Himi: DermaGlow Botanics", "Hi there,"),
-        ("Beauty With Anch ♥️", "Anch", "unclear", "Hi there,", "Collaboration idea: DermaGlow Botanics x your", "Hi Anch,"),
+        ("Sample Creator A ♥️", "Avery", "unclear", "Hi there,", "Collaboration idea: DermaGlow Botanics x your", "Hi Avery,"),
     ],
 )
 async def test_display_name_greeting_and_subject_rules(
@@ -193,7 +193,7 @@ async def test_display_name_greeting_and_subject_rules(
 
 
 @pytest.mark.asyncio
-async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_never_greets_beauty(tmp_path):
+async def test_heuristic_content_sets_display_name_none_and_sample_creator_never_greets_title_word(tmp_path):
     db = DatabaseConnection(str(tmp_path / "heur_name.db"))
     init_database(db)
     repo = CreatorRepository(db_conn=db)
@@ -201,7 +201,7 @@ async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_nev
     failing_llm = create_autospec(LLMService, instance=True)
     failing_llm.generate_structured = AsyncMock(side_effect=RuntimeError("401 Unauthorized"))
 
-    cr = _creator(title="Beauty With Anch ♥️")
+    cr = _creator(title="Sample Creator A ♥️")
     ci_agent = ContentIntelligenceAgent(llm_service=failing_llm, repository=repo)
     ci_out = await ci_agent.run(
         ContentIntelligenceInput(creators=[cr], brand_brief=_brief(), campaign_id="camp_hn")
@@ -220,7 +220,7 @@ async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_nev
     )
     draft = p_out.drafts[0]
     assert draft.pitch_body.startswith("Hi there,")
-    assert "Hi Beauty," not in draft.pitch_body
+    assert "Hi Sample," not in draft.pitch_body
     assert draft.name_source == "none"
 
 
@@ -231,7 +231,7 @@ async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_nev
     "body,should_pass,expected_reason_substr",
     [
         (
-            "Hi Anch,\n\n"
+            "Hi Avery,\n\n"
             "I'm reaching out from DermaGlow Botanics.\n\n"
             "We loved how calm your routine videos are.\n\n"
             "Open to a quick reply this week?\n\n"
@@ -240,7 +240,7 @@ async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_nev
             "anchor",
         ),
         (
-            "Hi Anch,\n\n"
+            "Hi Avery,\n\n"
             "I'm reaching out from DermaGlow Botanics.\n\n"
             'Your video "My Minimalist Barrier Repair Morning Routine" fits our clean skincare focus.\n\n'
             "Hope you check us out soon.\n\n"
@@ -249,7 +249,7 @@ async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_nev
             "cta",
         ),
         (
-            "Hi Anch,\n\n"
+            "Hi Avery,\n\n"
             "I'm reaching out from DermaGlow Botanics.\n\n"
             'Your video "My Minimalist Barrier Repair Morning Routine" fits our clean skincare focus.\n\n'
             "Would you be open to a quick call next week?",
@@ -257,7 +257,7 @@ async def test_heuristic_content_sets_display_name_none_and_beauty_with_anch_nev
             "sign-off",
         ),
         (
-            "Hi Anch,\n\n"
+            "Hi Avery,\n\n"
             "I'm reaching out from DermaGlow Botanics crafting clean ceramides.\n\n"
             'Your video "My Minimalist Barrier Repair Morning Routine" ♥️ aligns naturally with our audience #skincare.\n\n'
             "Would you be open to a quick reply this week?\n\n"
@@ -277,7 +277,7 @@ def test_validate_draft_structure_checks_anchor_cta_signoff_and_paragraphs(
         anchor_title="My Minimalist Barrier Repair Morning Routine",
         call_to_action="Would you be open to a quick reply?",
         brand_name="DermaGlow Botanics",
-        expected_greeting="Hi Anch,",
+        expected_greeting="Hi Avery,",
     )
     assert ok is should_pass
     if not should_pass:
@@ -665,7 +665,7 @@ async def test_query_expansion_angles_brand_exclusion_and_per_query_yield(tmp_pa
 # ---------------------------------------------------------------------------
 def test_markdown_report_includes_validation_name_source_own_brand_and_next_actions():
     cr_ok = _creator(cid="c_ok", email=None)
-    rep_ok = _report_for(cr_ok, display_name="Anch")
+    rep_ok = _report_for(cr_ok, display_name="Avery")
     cr_flag = _creator(cid="c_flag", title="Founder Brand")
     cr_flag.outreach_status = OutreachStatus.NEEDS_REVIEW
     cr_flag.evaluation = EvaluationResult(
@@ -685,11 +685,11 @@ def test_markdown_report_includes_validation_name_source_own_brand_and_next_acti
         creator_id=cr_ok.id,
         recipient_name=cr_ok.title,
         recipient_email=None,
-        subject_line="Collab idea for Anch: DermaGlow Botanics",
-        pitch_body="Hi Anch,\n\n...\n\nOpen to a quick reply?\n\nBest,\nDermaGlow",
+        subject_line="Collab idea for Avery: DermaGlow Botanics",
+        pitch_body="Hi Avery,\n\n...\n\nOpen to a quick reply?\n\nBest,\nDermaGlow",
         personalized_hook="...",
         referenced_anchor_title="My Minimalist Barrier Repair Morning Routine",
-        referenced_anchor_url="https://www.youtube.com/watch?v=anch01",
+        referenced_anchor_url="https://www.youtube.com/watch?v=sample_a01",
         call_to_action="Open to a quick reply?",
         reasoning_source="LLM",
         draft_validation_status="PASSED",

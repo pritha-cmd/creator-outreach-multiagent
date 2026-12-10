@@ -36,12 +36,12 @@ def _sample_brief() -> BrandBrief:
     )
 
 
-def _sample_creator(handle: str = "beautywithanch", desc: str = "Skincare creator in Mumbai.") -> DiscoveredCreator:
+def _sample_creator(handle: str = "sample_creator_a", desc: str = "Skincare creator in Mumbai.") -> DiscoveredCreator:
     return DiscoveredCreator(
         platform=Platform.YOUTUBE,
-        platform_id="UC_ANCH_1",
+        platform_id="UC_SAMPLE_A_1",
         handle=handle,
-        title="Beauty With Anch",
+        title="Sample Creator A",
         url=f"https://www.youtube.com/@{handle}",
         follower_count=45000,
         country="IN",
@@ -52,7 +52,7 @@ def _sample_creator(handle: str = "beautywithanch", desc: str = "Skincare creato
                 "id": "vid_1",
                 "title": "Honest Barrier Repair Routine",
                 "url": "https://www.youtube.com/watch?v=vid_1",
-                "description": "Full review of ceramide moisturizers. Contact anch@example.invalid for PR.",
+                "description": "Full review of ceramide moisturizers. Contact hello@sample-creator-a.invalid for PR.",
                 "views": 22000,
                 "likes": 1100,
                 "comments": 65,
@@ -76,7 +76,7 @@ def test_snapshot_never_overwrites_same_brand_and_date(tmp_path):
         "run_id": "run_20261205_100000",
         "brief": _sample_brief().model_dump(mode="json"),
         "data_source": "LIVE_API",
-        "discovery": [{"handle": "@beautywithanch", "title": "Anch", "followers": 45000, "url": "https://youtube.com/@beautywithanch"}],
+        "discovery": [{"handle": "@sample_creator_a", "title": "Avery", "followers": 45000, "url": "https://youtube.com/@sample_creator_a"}],
         "evaluation": [],
     }
     run1.write_text(json.dumps(payload), encoding="utf-8")
@@ -113,21 +113,21 @@ def test_capture_by_handles_mocked_http_success_missing_hidden_few_videos_and_pa
             seen_for_handles.append(fh)
             if fh == "missing_handle":
                 return httpx.Response(200, json={"items": []})
-            if fh == "kritikatanwar.":
+            if fh == "sample.creator.":
                 return httpx.Response(
                     200,
                     json={
                         "items": [
                             {
-                                "id": "UC_KRITIKA",
+                                "id": "UC_SAMPLE_H",
                                 "snippet": {
-                                    "title": "Kritika Tanwar",
-                                    "customUrl": "@kritikatanwar.",
-                                    "description": "Routine & skincare reviews. Reach me at kritika@example.invalid AIzaFakeSecretKey1234",
+                                    "title": "Sample Creator H",
+                                    "customUrl": "@sample.creator.",
+                                    "description": "Routine & skincare reviews. Reach me at creator-h@sample-creator.invalid AIzaFakeSecretKey1234",
                                     "country": "IN",
                                 },
                                 "statistics": {"subscriberCount": "0", "hiddenSubscriberCount": True},
-                                "contentDetails": {"relatedPlaylists": {"uploads": "UU_KRITIKA"}},
+                                "contentDetails": {"relatedPlaylists": {"uploads": "UU_SAMPLE_H"}},
                             }
                         ]
                     },
@@ -156,15 +156,15 @@ def test_capture_by_handles_mocked_http_success_missing_hidden_few_videos_and_pa
                 json={
                     "items": [
                         {
-                            "id": "UC_ANCH",
+                            "id": "UC_SAMPLE_A",
                             "snippet": {
-                                "title": "Beauty With Anch",
-                                "customUrl": "@beautywithanch",
-                                "description": "Clean beauty creator. Collab: anch@example.invalid",
+                                "title": "Sample Creator A",
+                                "customUrl": "@sample_creator_a",
+                                "description": "Clean beauty creator. Collab: hello@sample-creator-a.invalid",
                                 "country": "IN",
                             },
                             "statistics": {"subscriberCount": "45000", "hiddenSubscriberCount": False},
-                            "contentDetails": {"relatedPlaylists": {"uploads": "UU_ANCH"}},
+                            "contentDetails": {"relatedPlaylists": {"uploads": "UU_SAMPLE_A"}},
                         }
                     ]
                 },
@@ -203,19 +203,19 @@ def test_capture_by_handles_mocked_http_success_missing_hidden_few_videos_and_pa
 
     res = asyncio.run(
         adapter.fetch_creators_by_handles(
-            ["beautywithanch", "missing_handle", "kritikatanwar.", "few_videos"],
+            ["sample_creator_a", "missing_handle", "sample.creator.", "few_videos"],
             api_key=fake_secret("AI" + "za", "FAKEFAKEFAKE999"),
         )
     )
     asyncio.run(client.aclose())
 
-    # Trailing dot on kritikatanwar. MUST be passed literally (never stripped)
-    assert "kritikatanwar." in seen_for_handles
+    # Trailing dot on sample.creator. MUST be passed literally (never stripped)
+    assert "sample.creator." in seen_for_handles
     assert res["partial"] is False
     assert len(res["creators"]) == 3
     by_handle = {c.handle: c for c in res["creators"]}
-    assert "kritikatanwar." in by_handle
-    assert by_handle["kritikatanwar."].follower_count is None  # hiddenSubscriberCount=True
+    assert "sample.creator." in by_handle
+    assert by_handle["sample.creator."].follower_count is None  # hiddenSubscriberCount=True
     assert len(by_handle["few_videos"].recent_content_samples) == 2  # <3 videos kept
     assert res["statuses"]["missing_handle"]["status"] == "skipped"
 
@@ -229,8 +229,8 @@ def test_capture_by_handles_mocked_http_success_missing_hidden_few_videos_and_pa
         snapshots_dir=tmp_path / "snapshots",
     )
     raw_txt = snap_path.read_text(encoding="utf-8")
-    assert "anch@example.invalid" not in raw_txt
-    assert "kritika@example.invalid" not in raw_txt
+    assert "hello@sample-creator-a.invalid" not in raw_txt
+    assert "creator-h@sample-creator.invalid" not in raw_txt
     assert "pr@example.invalid" not in raw_txt
     assert "AIzaFakeSecretKey1234" not in raw_txt
     snap_data = json.loads(raw_txt)
@@ -320,7 +320,7 @@ def test_demo_run_estimate_quota_and_guard_for_snapshot_handles():
             "--brief-file",
             str(brief_path),
             "--snapshot-handles",
-            "beautywithanch,the_skintellectual_girl,oneeyebeauty,kbeautyrx,chandigarhayurved,jasmineflowerable,kiyoko.beauty,kritikatanwar.,apoorwa_vaish",
+            "sample_creator_a,sample_creator_b,sample_creator_c,sample_creator_d,sample_creator_e,sample_creator_f,sample.creator.g,sample.creator.,sample_creator_i",
             "--estimate-quota",
         ],
         cwd=str(ROOT_DIR),
@@ -375,14 +375,15 @@ def test_eval_briefs_labels_and_readme_exist():
 
     readme = (ROOT_DIR / "evals" / "README.md").read_text(encoding="utf-8")
     assert "--snapshot-handles" in readme
-    assert "kritikatanwar." in readme
-    assert "maharashtrakhakidream" in readme
+    assert "evals/labels.csv" in readme
+    assert "evals/snapshots/" in readme
 
     with (ROOT_DIR / "evals" / "labels.csv").open("r", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     handles = {r["handle"] for r in rows}
-    assert "kritikatanwar." in handles
-    assert "bizzavi-br.05" in handles
+    assert len(handles) >= 13
+    assert any(h.endswith(".") for h in handles)
+    assert any("-" in h for h in handles)
 
 
 # ---------------------------------------------------------------------------
@@ -480,7 +481,7 @@ def test_importer_warning_states_cannot_be_used_for_evaluation(tmp_path):
             {
                 "brief": _sample_brief().model_dump(mode="json"),
                 "data_source": "LIVE_API",
-                "discovery": [{"handle": "@anch", "title": "Anch", "followers": 40000, "url": "https://youtube.com/@anch"}],
+                "discovery": [{"handle": "@sample_creator_a", "title": "Avery", "followers": 40000, "url": "https://youtube.com/@sample_creator_a"}],
                 "evaluation": [],
             }
         ),

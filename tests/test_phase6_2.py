@@ -288,26 +288,20 @@ def test_docs_limitations_hygiene_and_gitignore_requirements():
     assert "YouTube discovery covers 1 platform" not in readme
     assert "evals/gravity_agent" in readme
 
-    # Must not name any real creator handle in public docs
-    labels_handles = {
-        "beautywithanch",
-        "the_skintellectual_girl",
-        "oneeyebeauty",
-        "kbeautyrx",
-        "chandigarhayurved",
-        "jasmineflowerable",
-        "kiyoko.beauty",
-        "kritikatanwar.",
-        "apoorwa_vaish",
-        "runwithbala",
-        "maharashtrakhakidream",
-        "dilippcc",
-        "bizzavi-br.05",
-    }
+    # Must not name any real creator handle in public docs or evals/README.md
+    labels_path = ROOT_DIR / "evals" / "labels.csv"
+    if labels_path.exists():
+        import csv
+
+        with labels_path.open("r", encoding="utf-8", newline="") as f:
+            labels_handles = {r["handle"].strip().lower() for r in csv.DictReader(f) if (r.get("handle") or "").strip()}
+    else:
+        labels_handles = set()
     decisions = (ROOT_DIR / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
     limitations = (ROOT_DIR / "LIMITATIONS.md").read_text(encoding="utf-8")
     lessons = (ROOT_DIR / "docs" / "LESSONS.md").read_text(encoding="utf-8")
-    all_docs_lower = (readme + "\n" + decisions + "\n" + limitations + "\n" + lessons).lower()
+    evals_readme = (ROOT_DIR / "evals" / "README.md").read_text(encoding="utf-8")
+    all_docs_lower = (readme + "\n" + decisions + "\n" + limitations + "\n" + lessons + "\n" + evals_readme).lower()
     for handle in labels_handles:
         assert handle not in all_docs_lower
 

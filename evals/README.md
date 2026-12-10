@@ -8,28 +8,28 @@ Use this workflow to build anonymized evaluation snapshots in `evals/snapshots/`
 
 ## 1. Check Quota First (Zero API Calls)
 
-Each handle uses 3 YouTube Data API v3 quota units (`channels.list` 1 + `playlistItems.list` 1 + `videos.list` 1).
+Each handle uses 3 YouTube Data API v3 quota units (`channels.list` 1 + `playlistItems.list` 1 + `videos.list` 1). Real evaluation handles and labels are kept in local, untracked files (`evals/labels.csv`, `evals/snapshots/`).
 
-**DermaGlow Botanics (Skincare — 9 handles = 27 units):**
+**DermaGlow Botanics (Skincare — placeholder handle list):**
 ```powershell
-python scripts/demo_run.py --brief-file evals/briefs/dermaglow.json --snapshot-handles "beautywithanch,the_skintellectual_girl,oneeyebeauty,kbeautyrx,chandigarhayurved,jasmineflowerable,kiyoko.beauty,kritikatanwar.,apoorwa_vaish" --estimate-quota
+python scripts/demo_run.py --brief-file evals/briefs/dermaglow.json --snapshot-handles "<handle1>,<handle2>,<handle3>" --estimate-quota
 ```
 
-**Stridewell (Footwear — 4 handles = 12 units):**
+**Stridewell (Footwear — placeholder handle list):**
 ```powershell
-python scripts/demo_run.py --brief-file evals/briefs/stridewell.json --snapshot-handles "runwithbala,maharashtrakhakidream,dilippcc,bizzavi-br.05" --estimate-quota
+python scripts/demo_run.py --brief-file evals/briefs/stridewell.json --snapshot-handles "<handle1>,<handle2>,<handle3>" --estimate-quota
 ```
 
-> Note: Keep trailing dots exact (e.g., `kritikatanwar.`), as handles are passed literally to `channels.list(forHandle=...)`.
+> Note: Keep trailing dots exact (e.g., `sample.creator.`), as handles are passed literally to `channels.list(forHandle=...)`.
 
 ## 2. Capture Live Snapshots by Handle
 
 Requires `YOUTUBE_API_KEY` set in `.env` or environment:
 
 ```powershell
-python scripts/demo_run.py --brief-file evals/briefs/dermaglow.json --snapshot-handles "beautywithanch,the_skintellectual_girl,oneeyebeauty,kbeautyrx,chandigarhayurved,jasmineflowerable,kiyoko.beauty,kritikatanwar.,apoorwa_vaish"
+python scripts/demo_run.py --brief-file evals/briefs/dermaglow.json --snapshot-handles "<handle1>,<handle2>,<handle3>"
 
-python scripts/demo_run.py --brief-file evals/briefs/stridewell.json --snapshot-handles "runwithbala,maharashtrakhakidream,dilippcc,bizzavi-br.05"
+python scripts/demo_run.py --brief-file evals/briefs/stridewell.json --snapshot-handles "<handle1>,<handle2>,<handle3>"
 ```
 
 Snapshots are written with timestamped non-overwriting names such as `evals/snapshots/dermaglow_botanics_2026-12-06_120000.json`. `scripts/eval_run.py` automatically resolves the `dermaglow_botanics.json` and `stridewell.json` names in `evals/labels.csv` to the newest matching timestamped snapshot file (or you can set the exact filename in `evals/labels.csv`).

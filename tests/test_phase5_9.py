@@ -59,18 +59,18 @@ def _footwear_brief() -> BrandBrief:
 
 
 def _footwear_creator(
-    cid: str = "fw_bala",
-    title: str = "Run With Bala",
-    description: str = "Marathon gear tests. Matcher tool: https://www.runwithbala.com/en/matcher | IG: https://instagram.com/runwithbala",
-    email: str | None = "hello@runwithbala.in",
+    cid: str = "fw_sample_j",
+    title: str = "Sample Creator J",
+    description: str = "Marathon gear tests. Product finder tool: https://sample-creator-j.example.com/en/product-finder | IG: https://instagram.com/sample_creator_j",
+    email: str | None = "hello@sample-creator-j.invalid",
 ) -> Creator:
     return Creator(
         id=cid,
         platform=Platform.YOUTUBE,
         platform_id=f"UC_{cid}",
-        handle="runwithbala",
+        handle="sample_creator_j",
         title=title,
-        url="https://youtube.com/@runwithbala",
+        url="https://youtube.com/@sample_creator_j",
         follower_count=52000,
         description=description,
         email=email,
@@ -91,7 +91,7 @@ def _footwear_creator(
                 "id": "v_fw1",
                 "title": "Carbon Plate vs Daily Trainer Comparison",
                 "url": "https://www.youtube.com/watch?v=v_fw1",
-                "description": "Race day review. Collabs page: https://www.runwithbala.com/work-with",
+                "description": "Race day review. Collabs page: https://sample-creator-j.example.com/work-with",
                 "view_count": 48000,
                 "likes": 2100,
                 "comments": 140,
@@ -107,7 +107,7 @@ def test_report_labels_model_inferred_name_and_avoids_verified_name():
     cr = _footwear_creator()
     rep = ContentIntelligenceReport(
         creator_id=cr.id,
-        display_name="Bala",
+        display_name="Jordan",
         dominant_themes=["Marathon Shoe Reviews"],
         recurring_subjects=["Carbon Plate Trainers"],
         communication_style="Data-driven running gear testing",
@@ -137,39 +137,39 @@ def test_report_labels_model_inferred_name_and_avoids_verified_name():
 
 
 # ---------------------------------------------------------------------------
-# Item 2: Contact link classification (matcher URL -> other_links, never manual_contact_options)
+# Item 2: Contact link classification (tool URL -> other_links, never manual_contact_options)
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
-async def test_contact_link_classification_separates_matcher_into_other_links(tmp_path):
+async def test_contact_link_classification_separates_tool_into_other_links(tmp_path):
     from tools.contact_extractor import classify_contact_link
 
-    assert classify_contact_link("https://www.runwithbala.com/en/matcher", "link") == "other"
-    assert classify_contact_link("https://www.runwithbala.com/work-with", "link") == "contact"
-    assert classify_contact_link("https://instagram.com/runwithbala", "instagram") == "contact"
-    assert classify_contact_link("https://beacons.ai/bala", "link") == "contact"
-    assert classify_contact_link("https://linkin.bio/bala", "link") == "contact"
+    assert classify_contact_link("https://sample-creator-j.example.com/en/product-finder", "link") == "other"
+    assert classify_contact_link("https://sample-creator-j.example.com/work-with", "link") == "contact"
+    assert classify_contact_link("https://instagram.com/sample_creator_j", "instagram") == "contact"
+    assert classify_contact_link("https://beacons.ai/sample_creator_j", "link") == "contact"
+    assert classify_contact_link("https://linkin.bio/sample_creator_j", "link") == "contact"
 
     extracted = extract_contact_info(
-        "Product finder: https://www.runwithbala.com/en/matcher | Collabs: https://www.runwithbala.com/work-with",
+        "Product finder: https://sample-creator-j.example.com/en/product-finder | Collabs: https://sample-creator-j.example.com/work-with",
         source_label="channel_description",
     )
     assert any("work-with" in o["value"] for o in extracted.social_links_with_sources)
-    assert not any("matcher" in o["value"] for o in extracted.social_links_with_sources)
-    assert any("matcher" in o["value"] for o in extracted.other_links)
+    assert not any("product-finder" in o["value"] for o in extracted.social_links_with_sources)
+    assert any("product-finder" in o["value"] for o in extracted.other_links)
 
     db = DatabaseConnection(str(tmp_path / "links.db"))
     init_database(db)
     repo = CreatorRepository(db_conn=db)
     cr = _footwear_creator(
         email=None,
-        description="Tool: https://www.runwithbala.com/en/matcher | IG: https://instagram.com/runwithbala",
+        description="Tool: https://sample-creator-j.example.com/en/product-finder | IG: https://instagram.com/sample_creator_j",
     )
     en_out = await CreatorEnrichmentAgent(repository=repo).run(EnrichmentInput(creators=[cr]))
     enriched = en_out.enriched_creators[0]
 
-    assert any("instagram.com/runwithbala" in o["value"] for o in enriched.manual_contact_options)
-    assert not any("matcher" in o["value"] for o in enriched.manual_contact_options)
-    assert any("matcher" in o["value"] for o in enriched.other_links)
+    assert any("instagram.com/sample_creator_j" in o["value"] for o in enriched.manual_contact_options)
+    assert not any("product-finder" in o["value"] for o in enriched.manual_contact_options)
+    assert any("product-finder" in o["value"] for o in enriched.other_links)
 
     rep_data = build_run_report_data(
         {
@@ -194,7 +194,7 @@ async def test_contact_link_classification_separates_matcher_into_other_links(tm
     )
     md = render_markdown_report(rep_data)
     assert "website (not confirmed as a contact page)" in md
-    assert "https://www.runwithbala.com/en/matcher" in md
+    assert "https://sample-creator-j.example.com/en/product-finder" in md
 
 
 # ---------------------------------------------------------------------------
@@ -325,7 +325,7 @@ async def test_promotes_competitors_note_stays_qualified_and_appears_in_report_a
     fake_llm = create_autospec(LLMService, instance=True)
     fake_llm.generate_structured = AsyncMock(
         return_value=ContentSemanticAnalysis(
-            display_name="Bala",
+            display_name="Jordan",
             own_brand_signal="none",
             promotes_competitors="likely",
             promotion_evidence="Nike Alphafly 3 Sponsored Review (https://www.youtube.com/watch?v=v_fw1)",
@@ -457,7 +457,7 @@ async def test_per_draft_gravity_ask_mixed_decisions_rejection_reason_and_idempo
     init_database(db)
     repo = CreatorRepository(db_conn=db)
 
-    c0 = _footwear_creator(cid="c0", title="Bala Runner", email="bala@run.org")
+    c0 = _footwear_creator(cid="c0", title="Jordan Runner", email="jordan@sample-run.invalid")
     c1 = _footwear_creator(cid="c1", title="Meera Pace", email="meera@run.org")
     c0.metrics = EngagementMetrics(views_based_er=4.5, sample_video_count=5)
     c1.metrics = EngagementMetrics(views_based_er=4.8, sample_video_count=5)
@@ -474,7 +474,7 @@ async def test_per_draft_gravity_ask_mixed_decisions_rejection_reason_and_idempo
         async def run(self, input_data):
             return ResearchOutput(
                 creators=[
-                    DiscoveredCreator(platform=Platform.YOUTUBE, platform_id="UC_0", handle="bala", title="Bala Runner", url="https://youtube.com/@bala", follower_count=40000, description="desc", recent_content_samples=[{"id": "v0", "title": "Shoe Test 0", "url": "https://www.youtube.com/watch?v=v0", "view_count": 30000, "likes": 1400, "comments": 80}], data_source="LIVE_API"),
+                    DiscoveredCreator(platform=Platform.YOUTUBE, platform_id="UC_0", handle="jordan_run", title="Jordan Runner", url="https://youtube.com/@jordan_run", follower_count=40000, description="desc", recent_content_samples=[{"id": "v0", "title": "Shoe Test 0", "url": "https://www.youtube.com/watch?v=v0", "view_count": 30000, "likes": 1400, "comments": 80}], data_source="LIVE_API"),
                     DiscoveredCreator(platform=Platform.YOUTUBE, platform_id="UC_1", handle="meera", title="Meera Pace", url="https://youtube.com/@meera", follower_count=45000, description="desc", recent_content_samples=[{"id": "v1", "title": "Shoe Test 1", "url": "https://www.youtube.com/watch?v=v1", "view_count": 32000, "likes": 1500, "comments": 90}], data_source="LIVE_API"),
                 ],
                 total_found=2,
@@ -491,7 +491,7 @@ async def test_per_draft_gravity_ask_mixed_decisions_rejection_reason_and_idempo
             return NicheRelevanceAssessment(relevance_score=8.8, reasoning="Fit", channel_type="individual_creator")
         if schema is ContentSemanticAnalysis:
             return ContentSemanticAnalysis(
-                display_name="Bala",
+                display_name="Jordan",
                 own_brand_signal="none",
                 promotes_competitors="possible",
                 promotion_evidence="Spotted competitor review",
@@ -504,9 +504,9 @@ async def test_per_draft_gravity_ask_mixed_decisions_rejection_reason_and_idempo
             from agents.personalization_agent import LLMPitchDraft
             title = "Shoe Test 0" if "Shoe Test 0" in prompt else "Shoe Test 1"
             return LLMPitchDraft(
-                subject_line="Collab idea for Bala: StrideLab Athletics",
+                subject_line="Collab idea for Jordan: StrideLab Athletics",
                 personalized_hook=f'Your video "{title}" tests cushioning cleanly.',
-                pitch_body=f'Hi Bala,\n\nI am reaching out from StrideLab Athletics.\n\nYour video "{title}" stood out cleanly.\n\nOpen to a quick reply?\n\nBest regards,\nStrideLab Team',
+                pitch_body=f'Hi Jordan,\n\nI am reaching out from StrideLab Athletics.\n\nYour video "{title}" stood out cleanly.\n\nOpen to a quick reply?\n\nBest regards,\nStrideLab Team',
                 call_to_action="Open to a quick reply?",
                 reasoning_source="LLM",
             )
@@ -544,9 +544,9 @@ async def test_per_draft_gravity_ask_mixed_decisions_rejection_reason_and_idempo
         draft_id="perm_d1",
         creator_id=c0.id,
         recipient_name=c0.title,
-        recipient_email="bala@run.org",
+        recipient_email="jordan@sample-run.invalid",
         subject_line="Sub 1",
-        pitch_body="Hi Bala,\n\nBody 1 citing Shoe Test 0.\n\nOpen to reply?\n\nBest,\nStrideLab",
+        pitch_body="Hi Jordan,\n\nBody 1 citing Shoe Test 0.\n\nOpen to reply?\n\nBest,\nStrideLab",
         personalized_hook="...",
         referenced_anchor_title="Shoe Test 0",
         referenced_anchor_url="https://www.youtube.com/watch?v=v0",

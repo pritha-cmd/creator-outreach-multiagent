@@ -44,11 +44,11 @@ def _creator_with_title(sample_title: str, *, cid: str = "c_p592", url: str = "h
         id=cid,
         platform=Platform.YOUTUBE,
         platform_id=f"UC_{cid}",
-        handle="anch_glow",
-        title="Anch Wellness",
-        url="https://youtube.com/@anch_glow",
+        handle="sample_creator_a",
+        title="Sample Creator A",
+        url="https://youtube.com/@sample_creator_a",
         follower_count=42000,
-        email="anch@example.invalid",
+        email="hello@sample-creator-a.invalid",
         email_status=EmailStatus.FOUND_PUBLIC,
         outreach_status=OutreachStatus.QUALIFIED,
         data_source="LIVE_API",
@@ -74,7 +74,7 @@ def _creator_with_title(sample_title: str, *, cid: str = "c_p592", url: str = "h
     )
     rep = ContentIntelligenceReport(
         creator_id=cr.id,
-        display_name="Anch",
+        display_name="Avery",
         dominant_themes=["Daily Routines"],
         recurring_subjects=["Barrier Care"],
         communication_style="Warm and practical",
@@ -153,10 +153,10 @@ async def test_email_body_and_prompt_use_short_title_while_report_keeps_full_tit
     async def fake_gen(*, prompt, schema, system_prompt=None):
         prompts_seen.append(prompt)
         return LLMPitchDraft(
-            subject_line="Collab idea for Anch: DermaGlow Botanics",
+            subject_line="Collab idea for Avery: DermaGlow Botanics",
             personalized_hook=f'Your video "{expected_short}" shares clear self-care steps.',
             pitch_body=(
-                f"Hi Anch,\n\n"
+                f"Hi Avery,\n\n"
                 f"I'm reaching out from DermaGlow Botanics, formulating bakuchiol and ceramides.\n\n"
                 f'Your video "{expected_short}" stood out for its practical home routine focus.\n\n'
                 f"Would you be open to a quick reply?\n\n"
@@ -279,7 +279,7 @@ def test_validator_accepts_short_title_and_rejects_off_catalog_video():
     short_title = clean_short_anchor_title(full_title)
 
     valid_body = (
-        "Hi Anch,\n\n"
+        "Hi Avery,\n\n"
         "I'm reaching out from DermaGlow Botanics.\n\n"
         f'Your video "{short_title}" highlights practical everyday care cleanly.\n\n'
         "Would you be open to a quick reply?\n\n"
@@ -290,14 +290,14 @@ def test_validator_accepts_short_title_and_rejects_off_catalog_video():
         anchor_title=full_title,
         call_to_action="Would you be open to a quick reply?",
         brand_name="DermaGlow Botanics",
-        expected_greeting="Hi Anch,",
+        expected_greeting="Hi Avery,",
         catalog_titles=[full_title],
     )
     assert ok_short is True, reasons_short
 
     # Off-catalog cited video must be rejected
     fake_video_body = (
-        "Hi Anch,\n\n"
+        "Hi Avery,\n\n"
         "I'm reaching out from DermaGlow Botanics.\n\n"
         'Your video "Ten Secret Tips Never Filmed Before" highlights practical everyday care.\n\n'
         "Would you be open to a quick reply?\n\n"
@@ -308,7 +308,7 @@ def test_validator_accepts_short_title_and_rejects_off_catalog_video():
         anchor_title=full_title,
         call_to_action="Would you be open to a quick reply?",
         brand_name="DermaGlow Botanics",
-        expected_greeting="Hi Anch,",
+        expected_greeting="Hi Avery,",
         catalog_titles=[full_title],
     )
     assert ok_fake is False
@@ -320,7 +320,7 @@ def test_validator_accepts_short_title_and_rejects_off_catalog_video():
         anchor_title="Ten Secret Tips Never Filmed Before",
         call_to_action="Would you be open to a quick reply?",
         brand_name="DermaGlow Botanics",
-        expected_greeting="Hi Anch,",
+        expected_greeting="Hi Avery,",
         catalog_titles=[full_title],
     )
     assert ok_ungrounded is False
@@ -343,11 +343,11 @@ async def test_hook_grammar_warning_logged_only_once_per_creator(tmp_path, caplo
     cr, rep = _creator_with_title(full_title)
 
     bad_hook_draft = LLMPitchDraft(
-        subject_line="Collab idea for Anch: DermaGlow Botanics",
+        subject_line="Collab idea for Avery: DermaGlow Botanics",
         # Triggers validate_hook_grammar: stray comma after "Your video," + "for our audience"
         personalized_hook=f'Your video, "{short_title}", feels right for our audience.',
         pitch_body=(
-            f"Hi Anch,\n\n"
+            f"Hi Avery,\n\n"
             f"I'm reaching out from DermaGlow Botanics.\n\n"
             f'Your video, "{short_title}", feels right for our audience.\n\n'
             f"Would you be open to a quick reply?\n\n"

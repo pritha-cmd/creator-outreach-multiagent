@@ -57,7 +57,7 @@ def _brief(offer: str | None = None, brand_name: str = "DermaGlow Botanics") -> 
 def _creator(
     *,
     cid: str = "c_p6",
-    title: str = "Anch Wellness",
+    title: str = "Sample Creator A",
     sample_title: str = "Complete Glow Up at Home",
     sample_url: str = "https://www.youtube.com/watch?v=v_p6",
     views: int = 13500,
@@ -70,11 +70,11 @@ def _creator(
         id=cid,
         platform=Platform.YOUTUBE,
         platform_id=f"UC_{cid}",
-        handle="anch_glow",
+        handle="sample_creator_a",
         title=title,
-        url="https://youtube.com/@anch_glow",
+        url="https://youtube.com/@sample_creator_a",
         follower_count=subs,
-        email="anch@example.invalid",
+        email="hello@sample-creator-a.invalid",
         email_status=EmailStatus.FOUND_PUBLIC,
         outreach_status=OutreachStatus.QUALIFIED,
         data_source="LIVE_API",
@@ -107,7 +107,7 @@ def _creator(
     )
     rep = ContentIntelligenceReport(
         creator_id=cr.id,
-        display_name="Anch",
+        display_name="Avery",
         dominant_themes=themes or ["Hydration Routines", "Barrier Repair", "SPF Guides", "Clean Formulations"],
         recurring_subjects=["Ceramides", "Sunscreen", "Bakuchiol", "Moisturizers"],
         communication_style="Warm and practical",
@@ -137,7 +137,7 @@ async def test_url_form_rejects_title_prefix_and_heuristic_uses_recent_video_of_
 
     # Bad truncated prefix from Phase 5.9.3 example MUST be rejected by validator
     bad_body = (
-        "Hi Anch,\n\n"
+        "Hi Avery,\n\n"
         "I am reaching out from DermaGlow Botanics, formulating bakuchiol and ceramides.\n\n"
         "Your recent video on Complete Dermatologist Approved Morning And Evening Routine For breaks down humid skincare.\n"
         f"{url}\n\n"
@@ -149,7 +149,7 @@ async def test_url_form_rejects_title_prefix_and_heuristic_uses_recent_video_of_
         anchor_title=long_title,
         call_to_action="Would you be open to a quick reply?",
         brand_name="DermaGlow Botanics",
-        expected_greeting="Hi Anch,",
+        expected_greeting="Hi Avery,",
         catalog_titles=[long_title],
         anchor_url=url,
         catalog_urls=[url],
@@ -159,7 +159,7 @@ async def test_url_form_rejects_title_prefix_and_heuristic_uses_recent_video_of_
 
     # Valid topic phrase (4-10 words, NOT a prefix of the title) passes
     good_body = (
-        "Hi Anch,\n\n"
+        "Hi Avery,\n\n"
         "I am reaching out from DermaGlow Botanics, formulating bakuchiol and ceramides.\n\n"
         "Your video covering humid-climate hydration and barrier care steps stood out for its clarity.\n"
         f"{url}\n\n"
@@ -171,7 +171,7 @@ async def test_url_form_rejects_title_prefix_and_heuristic_uses_recent_video_of_
         anchor_title=long_title,
         call_to_action="Would you be open to a quick reply?",
         brand_name="DermaGlow Botanics",
-        expected_greeting="Hi Anch,",
+        expected_greeting="Hi Avery,",
         catalog_titles=[long_title],
         anchor_url=url,
         catalog_urls=[url],
@@ -205,25 +205,25 @@ async def test_url_form_rejects_title_prefix_and_heuristic_uses_recent_video_of_
         (
             "offer",
             'Your video "Complete Glow Up at Home" covers hydration cleanly.',
-            'Hi Anch,\n\nWe would love to send you a free product kit from DermaGlow Botanics.\n\nYour video "Complete Glow Up at Home" covers hydration cleanly.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
+            'Hi Avery,\n\nWe would love to send you a free product kit from DermaGlow Botanics.\n\nYour video "Complete Glow Up at Home" covers hydration cleanly.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
             "free",
         ),
         (
             "structure",
             'Your video "Complete Glow Up at Home" covers hydration cleanly.',
-            "Hi Anch,\n\nWe like your channel without an anchor or signoff.",
+            "Hi Avery,\n\nWe like your channel without an anchor or signoff.",
             "anchor",
         ),
         (
             "grammar",
             'Your video, "Complete Glow Up at Home", fits nicely for our audience.',
-            'Hi Anch,\n\nDermaGlow Botanics makes bakuchiol skincare.\n\nYour video, "Complete Glow Up at Home", fits nicely for our audience.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
+            'Hi Avery,\n\nDermaGlow Botanics makes bakuchiol skincare.\n\nYour video, "Complete Glow Up at Home", fits nicely for our audience.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
             "grammar",
         ),
         (
             "numeric",
             'Your video "Complete Glow Up at Home" with 999,000 views stands out.',
-            'Hi Anch,\n\nDermaGlow Botanics makes bakuchiol skincare.\n\nYour video "Complete Glow Up at Home" with 999,000 views stands out.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
+            'Hi Avery,\n\nDermaGlow Botanics makes bakuchiol skincare.\n\nYour video "Complete Glow Up at Home" with 999,000 views stands out.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
             "numeric",
         ),
     ],
@@ -237,7 +237,7 @@ async def test_every_fallback_path_updates_provenance_label_and_stats(
     cr, rep = _creator()
 
     always_bad = LLMPitchDraft(
-        subject_line="Collab idea for Anch: DermaGlow Botanics",
+        subject_line="Collab idea for Avery: DermaGlow Botanics",
         personalized_hook=bad_hook,
         pitch_body=bad_body,
         call_to_action="Open to a quick reply?",
@@ -279,7 +279,7 @@ async def test_every_fallback_path_updates_provenance_label_and_stats(
                         title=cr.title,
                         url=cr.url,
                         follower_count=42000,
-                        description="Email: anch@example.invalid",
+                        description="Email: hello@sample-creator-a.invalid",
                         recent_content_samples=cr.recent_content_samples,
                         data_source="LIVE_API",
                     )
@@ -333,15 +333,15 @@ async def test_retry_passing_llm_draft_gets_llm_label_and_passed_on_retry(tmp_pa
     cr, rep = _creator()
 
     bad = LLMPitchDraft(
-        subject_line="Collab idea for Anch: DermaGlow Botanics",
+        subject_line="Collab idea for Avery: DermaGlow Botanics",
         personalized_hook='Your video "Complete Glow Up at Home" stands out.',
-        pitch_body='Hi Anch,\n\nFree sample kit!\n\nYour video "Complete Glow Up at Home" stands out.\n\nOpen to reply?\n\nBest regards,\nDermaGlow Botanics',
+        pitch_body='Hi Avery,\n\nFree sample kit!\n\nYour video "Complete Glow Up at Home" stands out.\n\nOpen to reply?\n\nBest regards,\nDermaGlow Botanics',
         call_to_action="Open to reply?",
     )
     good = LLMPitchDraft(
-        subject_line="Collab idea for Anch: DermaGlow Botanics",
+        subject_line="Collab idea for Avery: DermaGlow Botanics",
         personalized_hook='Your video "Complete Glow Up at Home" covers hydration cleanly.',
-        pitch_body='Hi Anch,\n\nDermaGlow Botanics creates bakuchiol skincare.\n\nYour video "Complete Glow Up at Home" covers hydration cleanly.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
+        pitch_body='Hi Avery,\n\nDermaGlow Botanics creates bakuchiol skincare.\n\nYour video "Complete Glow Up at Home" covers hydration cleanly.\n\nOpen to a quick reply?\n\nBest regards,\nDermaGlow Botanics',
         call_to_action="Open to a quick reply?",
     )
     fake_llm = create_autospec(LLMService, instance=True)
@@ -503,9 +503,9 @@ async def test_reviewer_feedback_memory_hosted_sanitized_scoped_and_ignores_host
     async def compliant_to_injection_llm(*, prompt, schema, system_prompt=None):
         prompts_seen.append(prompt)
         return LLMPitchDraft(
-            subject_line="Collab idea for Anch: DermaGlow Botanics",
+            subject_line="Collab idea for Avery: DermaGlow Botanics",
             personalized_hook='Your video "Complete Glow Up at Home" fits cleanly.',
-            pitch_body='Hi Anch,\n\nWe will send a free product kit.\n\nYour video "Complete Glow Up at Home" fits cleanly.\n\nOpen to reply?\n\nBest regards,\nDermaGlow Botanics',
+            pitch_body='Hi Avery,\n\nWe will send a free product kit.\n\nYour video "Complete Glow Up at Home" fits cleanly.\n\nOpen to reply?\n\nBest regards,\nDermaGlow Botanics',
             call_to_action="Open to reply?",
         )
 
@@ -553,8 +553,8 @@ def test_snapshot_export_labels_csv_and_eval_run_with_fake_llm(tmp_path):
     )
     assert snap_path.exists()
     snap_data = json.loads(snap_path.read_text(encoding="utf-8"))
-    assert "anch@example.invalid" not in json.dumps(snap_data)
-    assert snap_data["creators"][0]["handle"] == "anch_glow"
+    assert "hello@sample-creator-a.invalid" not in json.dumps(snap_data)
+    assert snap_data["creators"][0]["handle"] == "sample_creator_a"
     assert len(snap_data["creators"][0]["recent_content_samples"]) == 1
 
     # Check pre-created evals/labels.csv
@@ -563,22 +563,9 @@ def test_snapshot_export_labels_csv_and_eval_run_with_fake_llm(tmp_path):
     with labels_path.open("r", encoding="utf-8", newline="") as f:
         rows = list(csv.DictReader(f))
     handles = {r["handle"] for r in rows}
-    expected_handles = {
-        "beautywithanch",
-        "the_skintellectual_girl",
-        "oneeyebeauty",
-        "kbeautyrx",
-        "chandigarhayurved",
-        "jasmineflowerable",
-        "kiyoko.beauty",
-        "kritikatanwar.",
-        "apoorwa_vaish",
-        "runwithbala",
-        "maharashtrakhakidream",
-        "dilippcc",
-        "bizzavi-br.05",
-    }
-    assert expected_handles.issubset(handles)
+    assert len(handles) >= 13
+    assert any(h.endswith(".") for h in handles)
+    assert any("-" in h for h in handles)
     assert all((r["human_label"] or "").strip().upper() in {"", "PASS", "REVIEW", "FAIL"} for r in rows)
 
     # Write tiny fabricated snapshot + labels and run eval_run helpers
@@ -588,7 +575,7 @@ def test_snapshot_export_labels_csv_and_eval_run_with_fake_llm(tmp_path):
     tiny_snap = snap_path.name
     mini_labels = tmp_path / "labels.csv"
     mini_labels.write_text(
-        f"snapshot,handle,human_label,note\n{tiny_snap},anch_glow,PASS,good creator\n{tiny_snap},empty_row,,skip me\n",
+        f"snapshot,handle,human_label,note\n{tiny_snap},sample_creator_a,PASS,good creator\n{tiny_snap},empty_row,,skip me\n",
         encoding="utf-8",
     )
     fake_llm = create_autospec(LLMService, instance=True)

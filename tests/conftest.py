@@ -87,7 +87,7 @@ def _block_network_and_default_llm(monkeypatch):
             title_m = re.search(r"Creator Title:\s*([^\n]+)", prompt)
             title_txt = title_m.group(1) if title_m else ""
             first_word = re.split(r"[\s|]+", title_txt.strip())[0] if title_txt else ""
-            detected_name = first_word if first_word in ("Priya", "Ananya", "Rohit", "Meera", "Himi", "Anch") else None
+            detected_name = first_word if first_word in ("Priya", "Ananya", "Rohit", "Meera", "Himi", "Avery") else None
             return ContentSemanticAnalysis(
                 display_name=detected_name,
                 own_brand_signal="none",
