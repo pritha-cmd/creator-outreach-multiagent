@@ -72,4 +72,5 @@ Model `openai/gpt-6-luna` via the Gravity gateway, `repeats = 3`, `13` creators 
 
 ## Known Limitations & References
 - Queries YouTube Data API v3 only; reads descriptions rather than About-tab external links; never bypasses reCAPTCHA email gates; hosted state uses `gravity.memory` when hosted while local state uses SQLite (`data/creators.db`).
+- Live search loops at most `max_search_rounds` (`1`–`3`, default `2` in `manifest.yaml`; `MAX_SEARCH_ROUNDS = 3`) and stops early if `QUOTA_GUARD_LIMIT` would be exceeded or a round yields no new unseen channels; multi-round live behavior is tested with mocks and not yet run live.
 - See [docs/DECISIONS.md](docs/DECISIONS.md), [LIMITATIONS.md](LIMITATIONS.md), and [docs/LESSONS.md](docs/LESSONS.md).

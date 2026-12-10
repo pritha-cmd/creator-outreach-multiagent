@@ -69,39 +69,82 @@ def estimate_youtube_quota(
     num_queries: Optional[int] = None,
     channels_count: Optional[int] = None,
     expected_survivors: Optional[int] = None,
-) -> dict[str, int]:
+    rounds: int = 1,
+    include_next_page: bool = False,
+) -> dict[str, Any]:
     """Estimate YouTube Data API v3 quota units for video-first discovery + prefiltered content fetch.
 
-    Formula:
+    Formula per round:
       search.list (queries x 100) + channels.list batches (ceil(candidates/50) x 1)
       + per-survivor playlistItems.list (1) + per-survivor videos.list (1).
     """
+    n_rounds = max(1, int(rounds))
     if channels_count is not None and num_queries is None and expected_survivors is None:
-        q_count = 1
-        est_candidates = max(0, int(channels_count))
-        survivors = est_candidates
+        base_q_count = 1
+        base_est_candidates = max(0, int(channels_count))
+        survivors = base_est_candidates
     else:
-        q_count = max(1, int(num_queries if num_queries is not None else 3))
+        base_q_count = max(1, int(num_queries if num_queries is not None else 3))
         survivors = (
             max(0, int(expected_survivors))
             if expected_survivors is not None
             else max(int(max_creators) * 3, 10)
         )
-        est_candidates = max(0, int(channels_count)) if channels_count is not None else (q_count * 50)
+        base_est_candidates = max(0, int(channels_count)) if channels_count is not None else (base_q_count * 50)
 
-    search_list_calls = q_count
-    search_list_units = q_count * 100
-    channels_list_calls = max(1, (est_candidates + 49) // 50) if est_candidates > 0 else 1
-    channels_list_units = channels_list_calls * 1
-    playlist_items_calls = survivors
-    playlist_items_units = survivors * 1
-    videos_list_calls = survivors
-    videos_list_units = survivors * 1
+    per_round_breakdown: list[dict[str, int]] = []
+    search_list_calls = 0
+    search_list_units = 0
+    channels_list_calls = 0
+    channels_list_units = 0
+    playlist_items_calls = 0
+    playlist_items_units = 0
+    videos_list_calls = 0
+    videos_list_units = 0
+    total_est_candidates = 0
+
+    for r_idx in range(1, n_rounds + 1):
+        r_q = base_q_count + (1 if (include_next_page and r_idx >= 2) else 0)
+        r_search_units = r_q * 100
+        r_est_candidates = max(0, int(channels_count)) if channels_count is not None else (r_q * 50)
+        r_channels_calls = max(1, (r_est_candidates + 49) // 50) if r_est_candidates > 0 else 1
+        r_channels_units = r_channels_calls * 1
+        r_pl_calls = survivors
+        r_vid_calls = survivors
+        r_total = r_search_units + r_channels_units + r_pl_calls + r_vid_calls
+
+        per_round_breakdown.append(
+            {
+                "round": r_idx,
+                "num_queries": r_q,
+                "search_list_calls": r_q,
+                "search_list_units": r_search_units,
+                "channels_list_calls": r_channels_calls,
+                "channels_list_units": r_channels_units,
+                "playlist_items_calls": r_pl_calls,
+                "playlist_items_units": r_pl_calls,
+                "videos_list_calls": r_vid_calls,
+                "videos_list_units": r_vid_calls,
+                "total_units": r_total,
+            }
+        )
+        search_list_calls += r_q
+        search_list_units += r_search_units
+        channels_list_calls += r_channels_calls
+        channels_list_units += r_channels_units
+        playlist_items_calls += r_pl_calls
+        playlist_items_units += r_pl_calls
+        videos_list_calls += r_vid_calls
+        videos_list_units += r_vid_calls
+        total_est_candidates += r_est_candidates
+
+    total_units = search_list_units + channels_list_units + playlist_items_units + videos_list_units
     return {
         "max_creators": max(1, int(max_creators)),
-        "num_queries": q_count,
+        "rounds": n_rounds,
+        "num_queries": base_q_count if n_rounds == 1 else search_list_calls,
         "candidate_pool_size": survivors,
-        "estimated_channel_candidates": est_candidates,
+        "estimated_channel_candidates": total_est_candidates,
         "recent_video_count": RECENT_VIDEO_COUNT,
         "search_list_calls": search_list_calls,
         "search_list_units": search_list_units,
@@ -111,9 +154,10 @@ def estimate_youtube_quota(
         "playlist_items_units": playlist_items_units,
         "videos_list_calls": videos_list_calls,
         "videos_list_units": videos_list_units,
-        "total_units": (
-            search_list_units + channels_list_units + playlist_items_units + videos_list_units
-        ),
+        "total_units": total_units,
+        "per_round_units": per_round_breakdown[0]["total_units"],
+        "worst_case_total_units": total_units,
+        "per_round_breakdown": per_round_breakdown,
     }
 
 
@@ -307,6 +351,8 @@ class YouTubeSearchAdapter:
         min_followers: Optional[int] = None,
         max_followers: Optional[int] = None,
         target_count: Optional[int] = None,
+        seen_channel_ids: Optional[set[str] | list[str]] = None,
+        page_requests: Optional[list[dict[str, str]]] = None,
     ) -> tuple[list[DiscoveredCreator], str]:
         """Searches YouTube for creators matching query niche.
 
@@ -323,6 +369,7 @@ class YouTubeSearchAdapter:
                 "examined_for_content": len(fixtures),
                 "prefilter_counts": {"below_min_followers": 0, "above_max_followers": 0},
                 "discovery_strategy": "fixture",
+                "quota_units_used": 0,
             }
             return fixtures, "FIXTURE_DATA (Sample Skincare Creators)"
 
@@ -337,13 +384,15 @@ class YouTubeSearchAdapter:
                 "examined_for_content": len(fixtures),
                 "prefilter_counts": {"below_min_followers": 0, "above_max_followers": 0},
                 "discovery_strategy": "fixture",
+                "quota_units_used": 0,
             }
             return fixtures, "FIXTURE_DATA (Sample Skincare Creators)"
 
         active_queries = [q.strip() for q in (queries or [query]) if q and q.strip()] or [query]
+        active_page_reqs = [pr for pr in (page_requests or []) if pr.get("query") and pr.get("page_token")]
         est = estimate_youtube_quota(
             max_creators=target_count or max_results,
-            num_queries=len(active_queries),
+            num_queries=len(active_queries) + len(active_page_reqs),
             expected_survivors=max((target_count or max_results) * 3, 10) if target_count else max_results,
         )
         if est["total_units"] > QUOTA_GUARD_LIMIT and not allow_high_quota:
@@ -362,6 +411,8 @@ class YouTubeSearchAdapter:
                 min_followers=min_followers,
                 max_followers=max_followers,
                 target_count=target_count,
+                seen_channel_ids=seen_channel_ids,
+                page_requests=active_page_reqs,
             )
             strategy = self.last_discovery_meta.get("discovery_strategy", "video_search")
             if not creators:
@@ -391,6 +442,8 @@ class YouTubeSearchAdapter:
         min_followers: Optional[int] = None,
         max_followers: Optional[int] = None,
         target_count: Optional[int] = None,
+        seen_channel_ids: Optional[set[str] | list[str]] = None,
+        page_requests: Optional[list[dict[str, str]]] = None,
     ) -> list[DiscoveredCreator]:
         """Executes live YouTube Data API v3 discovery, size prefilter, and recent video retrieval."""
         effective_key = api_key or self.api_key
@@ -408,6 +461,8 @@ class YouTubeSearchAdapter:
                     min_followers=min_followers,
                     max_followers=max_followers,
                     target_count=target_count,
+                    seen_channel_ids=seen_channel_ids,
+                    page_requests=page_requests,
                 )
             async with httpx.AsyncClient(timeout=15.0) as client:
                 return await self._run_live_queries(
@@ -420,6 +475,8 @@ class YouTubeSearchAdapter:
                     min_followers=min_followers,
                     max_followers=max_followers,
                     target_count=target_count,
+                    seen_channel_ids=seen_channel_ids,
+                    page_requests=page_requests,
                 )
         except PartialLiveResultsError:
             raise
@@ -459,6 +516,8 @@ class YouTubeSearchAdapter:
         min_followers: Optional[int] = None,
         max_followers: Optional[int] = None,
         target_count: Optional[int] = None,
+        seen_channel_ids: Optional[set[str] | list[str]] = None,
+        page_requests: Optional[list[dict[str, str]]] = None,
     ) -> list[DiscoveredCreator]:
         """Execute type=video search (channel fallback only if empty), batched channels.list prefilter, and per-survivor video fetch."""
         search_url = f"{YOUTUBE_API_BASE_URL}/search"
@@ -466,16 +525,22 @@ class YouTubeSearchAdapter:
             datetime.now(timezone.utc) - timedelta(days=RECENT_WINDOW_DAYS)
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+        prior_seen = set(seen_channel_ids or ())
         channel_hits: dict[str, int] = {}
         first_seen: list[str] = []
         query_yields: list[dict[str, Any]] = []
+        quota_counts = {
+            "search_list_calls": 0,
+            "channels_list_calls": 0,
+            "playlist_items_calls": 0,
+            "videos_list_calls": 0,
+        }
 
-        # 1. Primary discovery via type=video across active queries
-        for q in queries:
+        async def _run_video_search_call(q_text: str, page_token: Optional[str] = None) -> None:
             new_for_q = 0
             search_params: dict[str, Any] = {
                 "key": effective_key,
-                "q": q,
+                "q": q_text,
                 "type": "video",
                 "part": "snippet",
                 "maxResults": 50,
@@ -484,26 +549,48 @@ class YouTubeSearchAdapter:
             }
             if region_code:
                 search_params["regionCode"] = region_code
+            if page_token:
+                search_params["pageToken"] = page_token
 
             res = await client.get(search_url, params=search_params)
+            quota_counts["search_list_calls"] += 1
             if res.status_code in (400, 403):
                 raise RuntimeError(self._extract_yt_error(res, effective_key))
             res.raise_for_status()
-            for item in res.json().get("items", []):
+            payload = res.json()
+            for item in payload.get("items", []):
                 cid = (item.get("snippet") or {}).get("channelId") or (item.get("id") or {}).get("channelId")
-                if not cid:
+                if not cid or cid in prior_seen:
                     continue
                 if cid not in channel_hits:
                     channel_hits[cid] = 0
                     first_seen.append(cid)
                     new_for_q += 1
                 channel_hits[cid] += 1
-            query_yields.append({"query": q, "new_unique_channels": new_for_q})
+            query_yields.append(
+                {
+                    "query": q_text,
+                    "new_unique_channels": new_for_q,
+                    "next_page_token": payload.get("nextPageToken"),
+                    "is_next_page": bool(page_token),
+                }
+            )
+
+        # 1a. Optional nextPageToken pagination from highest-yield prior query
+        for pr in (page_requests or []):
+            q_txt = str(pr.get("query") or "").strip()
+            pt_tok = str(pr.get("page_token") or "").strip()
+            if q_txt and pt_tok:
+                await _run_video_search_call(q_txt, page_token=pt_tok)
+
+        # 1b. Primary discovery via type=video across active queries
+        for q in queries:
+            await _run_video_search_call(q)
 
         discovery_strategy = "video_search"
 
-        # Labelled fallback only when video search returns nothing
-        if not first_seen:
+        # Labelled fallback only on initial round when video search returns nothing
+        if not first_seen and not prior_seen and not page_requests:
             discovery_strategy = "channel_search_fallback"
             fb_params: dict[str, Any] = {
                 "key": effective_key,
@@ -515,12 +602,13 @@ class YouTubeSearchAdapter:
             if region_code:
                 fb_params["regionCode"] = region_code
             fb_res = await client.get(search_url, params=fb_params)
+            quota_counts["search_list_calls"] += 1
             if fb_res.status_code in (400, 403):
                 raise RuntimeError(self._extract_yt_error(fb_res, effective_key))
             fb_res.raise_for_status()
             for item in fb_res.json().get("items", []):
                 cid = (item.get("snippet") or {}).get("channelId") or (item.get("id") or {}).get("channelId")
-                if not cid:
+                if not cid or cid in prior_seen:
                     continue
                 if cid not in channel_hits:
                     channel_hits[cid] = 0
@@ -528,6 +616,12 @@ class YouTubeSearchAdapter:
                 channel_hits[cid] += 1
 
         if not first_seen:
+            quota_used = (
+                quota_counts["search_list_calls"] * 100
+                + quota_counts["channels_list_calls"]
+                + quota_counts["playlist_items_calls"]
+                + quota_counts["videos_list_calls"]
+            )
             self.last_discovery_meta = {
                 "candidates_found": 0,
                 "in_follower_range": 0,
@@ -535,6 +629,8 @@ class YouTubeSearchAdapter:
                 "prefilter_counts": {"below_min_followers": 0, "above_max_followers": 0},
                 "discovery_strategy": discovery_strategy,
                 "query_yields": query_yields,
+                "quota_units_used": quota_used,
+                "quota_call_counts": dict(quota_counts),
             }
             return []
 
@@ -558,6 +654,7 @@ class YouTubeSearchAdapter:
                     "part": "snippet,statistics,contentDetails",
                 },
             )
+            quota_counts["channels_list_calls"] += 1
             if c_res.status_code in (400, 403):
                 raise RuntimeError(self._extract_yt_error(c_res, effective_key))
             c_res.raise_for_status()
@@ -593,15 +690,6 @@ class YouTubeSearchAdapter:
         survivor_cap = max(target_count * 3, 10) if target_count is not None else max_results
         examined_survivors = survivors[:survivor_cap]
 
-        self.last_discovery_meta = {
-            "candidates_found": len(ordered_channels),
-            "in_follower_range": len(survivors),
-            "examined_for_content": len(examined_survivors),
-            "prefilter_counts": prefilter_counts,
-            "discovery_strategy": discovery_strategy,
-            "query_yields": query_yields,
-        }
-
         # 4. Fetch recent videos only for prefilter survivors
         for c_item, subscriber_count in examined_survivors:
             partial_creators.append(
@@ -612,8 +700,26 @@ class YouTubeSearchAdapter:
                     subscriber_count=subscriber_count,
                     partial_creators=partial_creators,
                     region_code=region_code,
+                    quota_counts=quota_counts,
                 )
             )
+
+        quota_used = (
+            quota_counts["search_list_calls"] * 100
+            + quota_counts["channels_list_calls"]
+            + quota_counts["playlist_items_calls"]
+            + quota_counts["videos_list_calls"]
+        )
+        self.last_discovery_meta = {
+            "candidates_found": len(ordered_channels),
+            "in_follower_range": len(survivors),
+            "examined_for_content": len(examined_survivors),
+            "prefilter_counts": prefilter_counts,
+            "discovery_strategy": discovery_strategy,
+            "query_yields": query_yields,
+            "quota_units_used": quota_used,
+            "quota_call_counts": dict(quota_counts),
+        }
 
         return partial_creators
 
@@ -627,6 +733,7 @@ class YouTubeSearchAdapter:
         partial_creators: list[DiscoveredCreator],
         region_code: Optional[str] = None,
         requested_handle: Optional[str] = None,
+        quota_counts: Optional[dict[str, int]] = None,
     ) -> DiscoveredCreator:
         """Fetch uploads playlist items + batched video stats for one channel item."""
         c_id = c_item["id"]
@@ -652,6 +759,8 @@ class YouTubeSearchAdapter:
                     "maxResults": RECENT_VIDEO_COUNT,
                 },
             )
+            if quota_counts is not None:
+                quota_counts["playlist_items_calls"] += 1
             if pl_res.status_code == 404:
                 logger.warning(f"[YouTubeSearch] Uploads playlist {uploads_playlist_id} returned 404; keeping channel with 0 samples.")
             elif pl_res.status_code in (400, 403):
@@ -678,6 +787,8 @@ class YouTubeSearchAdapter:
                         "id": ",".join(video_ids),
                     },
                 )
+                if quota_counts is not None:
+                    quota_counts["videos_list_calls"] += 1
                 if v_res.status_code in (400, 403):
                     err_msg = self._extract_yt_error(v_res, effective_key)
                     if partial_creators:

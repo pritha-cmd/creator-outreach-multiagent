@@ -251,6 +251,10 @@ def build_run_report_data(
         "queries_used": final_state.get("queries_used") or result.get("queries_used", []),
         "query_details": final_state.get("query_details") or result.get("query_details", []),
         "query_reasoning_source": final_state.get("query_reasoning_source") or result.get("query_reasoning_source", "DIRECT"),
+        "rounds": final_state.get("search_rounds") or result.get("rounds", []),
+        "rounds_used": final_state.get("rounds_used") or result.get("rounds_used", 1),
+        "total_quota_units_used": final_state.get("total_quota_units_used") if final_state.get("total_quota_units_used") is not None else result.get("total_quota_units_used", 0),
+        "stop_reason": final_state.get("stop_reason") or result.get("stop_reason"),
         "qualified_leads": result.get("qualified_leads", []),
         "review_candidates": result.get("review_candidates", []),
         "shortfall_explanation": result.get("shortfall_explanation"),
@@ -410,6 +414,26 @@ def render_markdown_report(report_data: dict[str, Any]) -> str:
             f"(`{log.get('status')}`, {log.get('duration_ms')}ms)"
         )
 
+    rounds_list = report_data.get("rounds") or []
+    if rounds_list:
+        lines.extend([
+            "",
+            f"### Search Rounds (`rounds_used={report_data.get('rounds_used', len(rounds_list))}`, "
+            f"`stop_reason={report_data.get('stop_reason') or 'unknown'}`, "
+            f"`total_quota_units_used={report_data.get('total_quota_units_used', 0)}`)",
+            "| Round | Queries (Angle: New Unique) | In Range | Evaluated | Qualified Added | Quota Units |",
+            "|---:|---|---:|---:|---:|---:|",
+        ])
+        for rd in rounds_list:
+            q_summary = "; ".join(
+                f"{q.get('query')} ({q.get('angle')}: {q.get('new_unique_channels', 0)})"
+                for q in (rd.get("queries") or [])
+            ) or "-"
+            lines.append(
+                f"| {rd.get('round', '')} | {_md_cell(q_summary)} | {rd.get('in_follower_range', 0)} | "
+                f"{rd.get('evaluated', 0)} | {rd.get('qualified_added', 0)} | {rd.get('quota_units_used', 0)} |"
+            )
+
     query_details = report_data.get("query_details") or []
     queries_used = report_data.get("queries_used") or []
     if query_details:
@@ -491,6 +515,22 @@ def render_markdown_report(report_data: dict[str, Any]) -> str:
         f"3. **Review flagged / held candidates:** {len(flagged_rows)} creator(s) flagged for competing own-brand signals and {review_cnt} total held in `REVIEW`.",
     ]
     action_idx = 4
+    qualified_cnt = stats.get("qualified", len(report_data.get("qualified_leads", [])))
+    target_cnt = int(brief.get("target_creator_count") or 0)
+    stop_reason_val = report_data.get("stop_reason") or stats.get("stop_reason")
+    if target_cnt > 0 and qualified_cnt < target_cnt and stop_reason_val:
+        stop_explanations = {
+            "max_rounds": f"reached max_search_rounds ({report_data.get('rounds_used', 1)})",
+            "quota_budget": f"stopped before exceeding QUOTA_GUARD_LIMIT (used {report_data.get('total_quota_units_used', 0)} units)",
+            "no_new_candidates": "latest search round yielded no new unseen channels",
+            "search_error": "live YouTube search returned an error",
+            "fixture_source": "fixture dataset never loops beyond round 1",
+        }
+        detail_msg = stop_explanations.get(str(stop_reason_val), str(stop_reason_val))
+        next_actions_lines.append(
+            f"{action_idx}. **Search stopped short of target (`{stop_reason_val}`):** Qualified {qualified_cnt} of {target_cnt} target creators — {detail_msg}."
+        )
+        action_idx += 1
     if blocked_real_cnt > 0:
         next_actions_lines.append(
             f"{action_idx}. **Live-send lock active (`BLOCKED_REAL_SEND_NOT_ENABLED`):** {blocked_real_cnt} approved live draft(s) were held because `allow_real_outreach` is `'no'`; set `allow_real_outreach='yes-send-to-creators'` (or supply `test_recipient_email`) to dispatch."

@@ -16,7 +16,7 @@ from agents.enrichment_agent import CreatorEnrichmentAgent, EnrichmentInput
 from agents.evaluation_agent import EvaluationAgent, EvaluationInput, build_shortfall_explanation
 from agents.outreach_agent import ApprovalAndOutreachAgent, OutreachInput
 from agents.personalization_agent import PersonalizationAgent, PersonalizationInput
-from agents.research_agent import ResearchAgent, ResearchInput
+from agents.research_agent import MAX_SEARCH_QUERIES, MAX_SEARCH_ROUNDS, ResearchAgent, ResearchInput
 from database.repository import CreatorRepository
 from models.schemas import (
     ApprovalRecord,
@@ -31,6 +31,7 @@ from models.schemas import (
 from orchestrator.state import CreatorState
 from outreach.feedback_memory import get_feedback_memory
 from outreach.senders import get_sender_for_mode
+from tools.youtube_search import QUOTA_GUARD_LIMIT, estimate_youtube_quota
 from utils.config import get_config
 from utils.logging import logger
 from utils.reporting import write_run_reports
@@ -151,37 +152,100 @@ def create_multiagent_workflow(
     p_agent = personalization_agent or PersonalizationAgent(repository=repo)
     o_agent = outreach_agent or ApprovalAndOutreachAgent(repository=repo)
 
+    def _decide_next_search_step(state: CreatorState) -> tuple[str, Optional[str]]:
+        """Determine whether to replan another search round or exit to enrichment/finalize."""
+        brief = state.get("brand_brief")
+        target = brief.target_creator_count if brief else 5
+        qualified = state.get("qualified_creators", [])
+        raw_inputs = state.get("inputs", {})
+        requested_live = str(raw_inputs.get("data_source", "fixture")).strip().lower() == "live"
+        actual_live = state.get("data_source") == "LIVE_API"
+        rounds_used = int(state.get("rounds_used") or len(state.get("search_rounds") or []) or 1)
+        max_rounds = int(state.get("max_search_rounds") or MAX_SEARCH_ROUNDS)
+        allow_high_quota = bool(raw_inputs.get("allow_high_quota", False))
+        total_quota = int(state.get("total_quota_units_used") or 0)
+        latest_new = int(state.get("latest_round_new_count") or 0)
+        discovery_error = state.get("discovery_error")
+
+        if len(qualified) >= target:
+            return "enrichment", "target_met"
+        if not (requested_live and actual_live):
+            return ("enrichment" if qualified else "finalize"), "fixture_source"
+        if discovery_error:
+            return ("enrichment" if qualified else "finalize"), "search_error"
+        if latest_new <= 0:
+            return ("enrichment" if qualified else "finalize"), "no_new_candidates"
+        if rounds_used >= max_rounds:
+            return ("enrichment" if qualified else "finalize"), "max_rounds"
+
+        consumed_tokens = set(state.get("consumed_page_tokens") or [])
+        has_next_page = any(
+            d.get("next_page_token") and str(d["next_page_token"]) not in consumed_tokens
+            for d in (state.get("query_details") or [])
+        )
+        next_est = estimate_youtube_quota(
+            max_creators=target,
+            num_queries=MAX_SEARCH_QUERIES + (1 if has_next_page else 0),
+        )
+        if (not allow_high_quota) and (total_quota + next_est["total_units"] > QUOTA_GUARD_LIMIT):
+            return ("enrichment" if qualified else "finalize"), "quota_budget"
+
+        return "replan", None
+
     # --------------------------------------------------------------------------
     # Node 1: Research and Discovery
     # --------------------------------------------------------------------------
     async def research_node(state: CreatorState) -> dict[str, Any]:
-        """Discovers creators matching brand niche requirements."""
+        """Discovers creators matching brand niche requirements (round-aware & resume-safe)."""
         logger.info("[GraphNode: research_node] Executing creator discovery...")
+
+        raw_inputs = state.get("inputs", {})
+        sanitized_inputs = {k: v for k, v in raw_inputs.items() if k != "youtube_api_key"}
+
+        # Idempotent re-entry guard when search loop already finished
+        if state.get("stop_reason") is not None and not state.get("next_round_query_specs"):
+            return {
+                "inputs": sanitized_inputs,
+                "latest_round_creators": [],
+                "latest_round_new_count": 0,
+                "current_step": "research_completed",
+            }
 
         brief = state.get("brand_brief")
         if not brief:
-            inputs = state.get("inputs", {})
             brief = BrandBrief(
-                brand_name=inputs.get("brand_name", "Demo Brand"),
-                brand_description=inputs.get("brand_description", "Direct-to-consumer consumer goods brand"),
-                product_category=inputs.get("product_category", "Consumer Goods"),
-                target_niche=inputs.get("target_niche", "Product reviews & lifestyle"),
-                target_country=inputs.get("target_country", "India"),
-                min_followers=int(inputs.get("min_followers", 10000)),
-                max_followers=int(inputs.get("max_followers", 100000)),
-                min_engagement_rate=float(inputs.get("min_engagement_rate", 2.0)),
-                target_creator_count=int(inputs.get("target_creator_count", 5)),
-                collaboration_offer=(inputs.get("collaboration_offer") or None),
+                brand_name=raw_inputs.get("brand_name", "Demo Brand"),
+                brand_description=raw_inputs.get("brand_description", "Direct-to-consumer consumer goods brand"),
+                product_category=raw_inputs.get("product_category", "Consumer Goods"),
+                target_niche=raw_inputs.get("target_niche", "Product reviews & lifestyle"),
+                target_country=raw_inputs.get("target_country", "India"),
+                min_followers=int(raw_inputs.get("min_followers", 10000)),
+                max_followers=int(raw_inputs.get("max_followers", 100000)),
+                min_engagement_rate=float(raw_inputs.get("min_engagement_rate", 2.0)),
+                target_creator_count=int(raw_inputs.get("target_creator_count", 5)),
+                collaboration_offer=(raw_inputs.get("collaboration_offer") or None),
             )
 
-        # Register campaign in SQLite
-        campaign_id = repo.create_campaign(brief)
+        # Register campaign once in SQLite across all rounds
+        campaign_id = state.get("campaign_id") or repo.create_campaign(brief)
 
-        raw_inputs = state.get("inputs", {})
         data_source_in = str(raw_inputs.get("data_source", "fixture")).strip().lower()
         force_fixture = data_source_in != "live"
         youtube_api_key = raw_inputs.get("youtube_api_key") or None
-        sanitized_inputs = {k: v for k, v in raw_inputs.items() if k != "youtube_api_key"}
+
+        raw_max_rounds = raw_inputs.get("max_search_rounds")
+        if raw_max_rounds not in (None, ""):
+            max_search_rounds = max(1, min(MAX_SEARCH_ROUNDS, int(raw_max_rounds)))
+        else:
+            max_search_rounds = int(state.get("max_search_rounds") or MAX_SEARCH_ROUNDS)
+
+        prior_rounds = list(state.get("search_rounds") or [])
+        round_num = len(prior_rounds) + 1
+        seen_ids = list(dict.fromkeys(state.get("seen_channel_ids") or []))
+        seen_set = set(seen_ids)
+        consumed_tokens = list(dict.fromkeys(state.get("consumed_page_tokens") or []))
+        query_specs_override = state.get("next_round_query_specs") or None
+        page_requests = list(state.get("next_round_page_requests") or [])
 
         research_out = await r_agent.run(
             ResearchInput(
@@ -198,27 +262,101 @@ def create_multiagent_workflow(
                 allow_high_quota=bool(raw_inputs.get("allow_high_quota", False)),
                 youtube_api_key=youtube_api_key,
                 campaign_id=campaign_id,
+                query_specs_override=query_specs_override,
+                query_reasoning_source_override=state.get("next_round_query_source"),
+                query_fallback_reason_override=state.get("next_round_query_fallback"),
+                seen_channel_ids=seen_ids,
+                page_requests=page_requests,
             )
         )
+
+        # Deduplicate against previously seen channel IDs (protects stubbed adapters too)
+        new_creators = [c for c in research_out.creators if c.platform_id not in seen_set]
+        updated_seen = seen_ids + [c.platform_id for c in new_creators]
+        for req in page_requests:
+            tok = str(req.get("page_token") or "").strip()
+            if tok and tok not in consumed_tokens:
+                consumed_tokens.append(tok)
+
+        prior_discovered = list(state.get("discovered_creators") or [])
+        merged_discovered = prior_discovered + new_creators
+        prior_queries_used = list(state.get("queries_used") or [])
+        merged_queries_used = prior_queries_used + [
+            q for q in research_out.queries_used if q not in prior_queries_used
+        ]
+        prior_query_details = list(state.get("query_details") or [])
+        merged_query_details = prior_query_details + list(research_out.query_details)
+
+        prior_prefilter = dict(state.get("prefilter_counts") or {})
+        merged_prefilter = {
+            "below_min_followers": int(prior_prefilter.get("below_min_followers", 0))
+            + int((research_out.prefilter_counts or {}).get("below_min_followers", 0)),
+            "above_max_followers": int(prior_prefilter.get("above_max_followers", 0))
+            + int((research_out.prefilter_counts or {}).get("above_max_followers", 0)),
+        }
+
+        round_entry = {
+            "round": round_num,
+            "queries": list(research_out.query_details),
+            "page_tokens_used": [req.get("page_token") for req in page_requests if req.get("page_token")],
+            "candidates_found": research_out.candidates_found,
+            "in_follower_range": research_out.in_follower_range,
+            "examined_for_content": research_out.examined_for_content,
+            "evaluated": 0,
+            "qualified_added": 0,
+            "review_added": 0,
+            "rejected_added": 0,
+            "api_results_count": research_out.api_results_count,
+            "fixture_results_count": research_out.fixture_results_count,
+            "quota_units_used": research_out.quota_units_used,
+            "query_reasoning_source": research_out.query_reasoning_source,
+            "query_fallback_reason": research_out.query_fallback_reason,
+        }
+        updated_rounds = prior_rounds + [round_entry]
+
+        prov_hist = list(state.get("query_provenance_history") or [])
+        if research_out.query_reasoning_source in ("LLM", "HEURISTIC_FALLBACK"):
+            prov_hist.append(
+                {
+                    "stage": "query_expansion" if round_num == 1 else f"query_replan_r{round_num}",
+                    "creator": brief.target_niche,
+                    "source": research_out.query_reasoning_source,
+                    "reason": research_out.query_fallback_reason,
+                }
+            )
 
         return {
             "inputs": sanitized_inputs,
             "campaign_id": campaign_id,
             "brand_brief": brief,
             "data_source": research_out.data_source,
-            "api_results_count": research_out.api_results_count,
-            "fixture_results_count": research_out.fixture_results_count,
-            "queries_used": research_out.queries_used,
-            "query_details": research_out.query_details,
+            "api_results_count": sum(int(r.get("api_results_count", 0)) for r in updated_rounds),
+            "fixture_results_count": sum(int(r.get("fixture_results_count", 0)) for r in updated_rounds),
+            "queries_used": merged_queries_used,
+            "query_details": merged_query_details,
             "query_reasoning_source": research_out.query_reasoning_source,
             "query_fallback_reason": research_out.query_fallback_reason,
-            "candidates_found": research_out.candidates_found,
-            "in_follower_range": research_out.in_follower_range,
-            "examined_for_content": research_out.examined_for_content,
-            "prefilter_counts": research_out.prefilter_counts,
+            "query_provenance_history": prov_hist,
+            "candidates_found": sum(int(r.get("candidates_found", 0)) for r in updated_rounds),
+            "in_follower_range": sum(int(r.get("in_follower_range", 0)) for r in updated_rounds),
+            "examined_for_content": sum(int(r.get("examined_for_content", 0)) for r in updated_rounds),
+            "prefilter_counts": merged_prefilter,
             "discovery_strategy": research_out.discovery_strategy,
             "discovery_error": research_out.error,
-            "discovered_creators": research_out.creators,
+            "discovered_creators": merged_discovered,
+            "latest_round_creators": new_creators,
+            "latest_round_new_count": len(new_creators),
+            "seen_channel_ids": updated_seen,
+            "consumed_page_tokens": consumed_tokens,
+            "search_rounds": updated_rounds,
+            "rounds_used": len(updated_rounds),
+            "max_search_rounds": max_search_rounds,
+            "total_quota_units_used": sum(int(r.get("quota_units_used", 0)) for r in updated_rounds),
+            "next_round_query_specs": [],
+            "next_round_page_requests": [],
+            "next_round_query_source": None,
+            "next_round_query_fallback": None,
+            "stop_reason": None,
             "current_step": "research_completed",
         }
 
@@ -226,55 +364,150 @@ def create_multiagent_workflow(
     # Node 2: Creator Evaluation
     # --------------------------------------------------------------------------
     async def evaluation_node(state: CreatorState) -> dict[str, Any]:
-        """Evaluates candidates using deterministic bounds & LLM niche reasoning."""
+        """Evaluates new candidates in this round and accumulates PASS/REVIEW/FAIL across rounds."""
         logger.info("[GraphNode: evaluation_node] Executing multi-factor qualification...")
         brief = state["brand_brief"]
-        candidates = state.get("discovered_creators", [])
 
-        if not candidates:
-            logger.warning("[GraphNode: evaluation_node] No candidates discovered.")
+        # Idempotent re-entry guard when search already finished
+        if state.get("stop_reason") is not None and not state.get("latest_round_creators") and state.get("evaluated_creators"):
+            return {"current_step": "evaluation_completed"}
+
+        prior_evaluated = list(state.get("evaluated_creators") or [])
+        prior_qualified = list(state.get("qualified_creators") or [])
+        prior_review = list(state.get("review_creators") or [])
+        prior_rejected = list(state.get("rejected_creators") or [])
+        already_eval_ids = {c.platform_id for c in prior_evaluated}
+
+        round_candidates = state.get("latest_round_creators")
+        if round_candidates is None:
+            round_candidates = state.get("discovered_creators", [])
+        to_eval = [c for c in round_candidates if c.platform_id not in already_eval_ids]
+
+        rounds = [dict(r) for r in (state.get("search_rounds") or [])]
+
+        if not to_eval:
+            if not prior_evaluated:
+                logger.warning("[GraphNode: evaluation_node] No candidates discovered.")
+            next_state = {**state, "latest_round_new_count": len(to_eval)}
+            _route, stop_reason = _decide_next_search_step(next_state)
             return {
-                "evaluated_creators": [],
-                "qualified_creators": [],
-                "review_creators": [],
-                "enriched_review_creators": [],
-                "rejected_creators": [],
-                "current_step": "evaluation_completed_empty",
+                "evaluated_creators": prior_evaluated,
+                "qualified_creators": prior_qualified,
+                "review_creators": prior_review,
+                "enriched_review_creators": state.get("enriched_review_creators") or [],
+                "rejected_creators": prior_rejected,
+                "stop_reason": stop_reason,
+                "current_step": "evaluation_completed_empty" if not prior_evaluated else "evaluation_completed",
             }
 
         eval_out = await e_agent.run(
             EvaluationInput(
                 brand_brief=brief,
-                candidates=candidates,
+                candidates=to_eval,
                 campaign_id=state.get("campaign_id"),
             )
         )
 
+        # Accumulate across rounds (deduplicated by platform_id) and rank top-K once over accumulated qualified
+        def _merge_by_pid(existing: list[Any], incoming: list[Any]) -> list[Any]:
+            seen_p = {c.platform_id for c in existing}
+            return existing + [c for c in incoming if c.platform_id not in seen_p]
+
+        merged_evaluated = _merge_by_pid(prior_evaluated, eval_out.evaluated_creators)
+        merged_qualified = _merge_by_pid(prior_qualified, eval_out.passed)
+        merged_qualified.sort(
+            key=lambda c: (
+                c.evaluation.niche_relevance_score if c.evaluation else 0.0,
+                (c.metrics.views_based_er or 0.0) if c.metrics else 0.0,
+                c.follower_count or 0,
+            ),
+            reverse=True,
+        )
+        merged_qualified = merged_qualified[: brief.target_creator_count]
+        merged_review = _merge_by_pid(prior_review, eval_out.review)
+        merged_rejected = _merge_by_pid(prior_rejected, eval_out.failed)
+
+        if rounds:
+            rounds[-1]["evaluated"] = len(eval_out.evaluated_creators)
+            rounds[-1]["qualified_added"] = len(eval_out.passed)
+            rounds[-1]["review_added"] = len(eval_out.review)
+            rounds[-1]["rejected_added"] = len(eval_out.failed)
+
+        post_state: CreatorState = {
+            **state,
+            "evaluated_creators": merged_evaluated,
+            "qualified_creators": merged_qualified,
+            "review_creators": merged_review,
+            "rejected_creators": merged_rejected,
+            "search_rounds": rounds,
+        }
+        _route, stop_reason = _decide_next_search_step(post_state)
+
         return {
-            "evaluated_creators": eval_out.evaluated_creators,
-            "qualified_creators": eval_out.passed,
-            "review_creators": eval_out.review,
-            "rejected_creators": eval_out.failed,
+            "evaluated_creators": merged_evaluated,
+            "qualified_creators": merged_qualified,
+            "review_creators": merged_review,
+            "rejected_creators": merged_rejected,
+            "search_rounds": rounds,
+            "stop_reason": stop_reason,
             "current_step": "evaluation_completed",
+        }
+
+    # --------------------------------------------------------------------------
+    # Replan Node (builds next round's queries + highest-yield nextPageToken)
+    # --------------------------------------------------------------------------
+    async def replan_node(state: CreatorState) -> dict[str, Any]:
+        """Builds new non-branded queries and selects highest-yield nextPageToken for the next search round."""
+        logger.info("[GraphNode: replan_node] Replanning search queries after shortfall...")
+        brief = state["brand_brief"]
+        evaluated = state.get("evaluated_creators", [])
+        qualified = state.get("qualified_creators", [])
+        shortfall = build_shortfall_explanation(
+            evaluated_creators=evaluated,
+            qualified_count=len(qualified),
+            target_creator_count=brief.target_creator_count,
+            prefilter_counts=state.get("prefilter_counts"),
+            min_engagement_rate=brief.min_engagement_rate,
+        )
+        reason_counts = (shortfall or {}).get("reason_counts") or {}
+        specs, q_source, q_fallback, page_reqs = await r_agent.replan_search_queries(
+            brief=brief,
+            previous_query_details=state.get("query_details", []),
+            shortfall_reason_counts=reason_counts,
+            consumed_page_tokens=set(state.get("consumed_page_tokens") or []),
+        )
+        return {
+            "next_round_query_specs": specs,
+            "next_round_page_requests": page_reqs,
+            "next_round_query_source": q_source,
+            "next_round_query_fallback": q_fallback,
+            "current_step": "replan_completed",
         }
 
     # --------------------------------------------------------------------------
     # Conditional Router after Evaluation
     # --------------------------------------------------------------------------
     def route_after_evaluation(state: CreatorState) -> str:
-        """Gates unqualified candidates. Routes qualified candidates to enrichment."""
-        qualified = state.get("qualified_creators", [])
-        if qualified:
-            logger.info(f"[GraphRouter] {len(qualified)} creators qualified. Routing to enrichment.")
-            return "enrichment"
-        logger.warning("[GraphRouter] Zero creators passed evaluation. Routing to finalize.")
-        return "finalize"
+        """Routes to replan when shortfall + budget/rounds remain; else enrichment or finalize."""
+        next_step, stop_reason = _decide_next_search_step(state)
+        if next_step == "replan":
+            logger.info("[GraphRouter] Shortfall with budget remaining. Routing to replan.")
+        elif next_step == "enrichment":
+            logger.info(
+                f"[GraphRouter] {len(state.get('qualified_creators', []))} creators qualified "
+                f"(stop_reason={stop_reason}). Routing to enrichment."
+            )
+        else:
+            logger.warning(f"[GraphRouter] Zero creators passed evaluation (stop_reason={stop_reason}). Routing to finalize.")
+        return next_step
 
     # --------------------------------------------------------------------------
     # Node 3: Creator Enrichment
     # --------------------------------------------------------------------------
     async def enrichment_node(state: CreatorState) -> dict[str, Any]:
         """Extracts public business emails and linked social handles."""
+        if state.get("stop_reason") is not None and state.get("enriched_creators") and state.get("outreach_drafts"):
+            return {"current_step": "enrichment_completed"}
         logger.info("[GraphNode: enrichment_node] Extracting contact intelligence...")
         qualified = state.get("qualified_creators", [])
         campaign_id = state.get("campaign_id")
@@ -304,6 +537,8 @@ def create_multiagent_workflow(
     # --------------------------------------------------------------------------
     async def content_intel_node(state: CreatorState) -> dict[str, Any]:
         """Analyzes recent videos, extracts recurring themes, checks own-brand conflict, and selects anchor content."""
+        if state.get("stop_reason") is not None and state.get("content_reports") and state.get("outreach_drafts"):
+            return {"current_step": "content_intel_completed"}
         logger.info("[GraphNode: content_intel_node] Analyzing content catalogs...")
         brief = state["brand_brief"]
         qualified = list(state.get("qualified_creators", []))
@@ -358,6 +593,8 @@ def create_multiagent_workflow(
     # --------------------------------------------------------------------------
     async def personalization_node(state: CreatorState) -> dict[str, Any]:
         """Drafts bespoke, evidence-grounded collaboration pitches."""
+        if state.get("stop_reason") is not None and state.get("outreach_drafts"):
+            return {"current_step": "personalization_completed"}
         logger.info("[GraphNode: personalization_node] Drafting individualized pitches...")
         brief = state["brand_brief"]
         qualified = state.get("qualified_creators", [])
@@ -401,7 +638,7 @@ def create_multiagent_workflow(
             repo.save_outreach_draft(campaign_id, draft)
 
         approval_records: list[ApprovalRecord] = list(state.get("approval_batch") or [])
-        if not approval_records and drafts:
+        if (not approval_records or inputs.get("approvals")) and drafts:
             raw_approvals = inputs.get("approvals", [])
             if raw_approvals:
                 approval_records = [
@@ -861,22 +1098,33 @@ def create_multiagent_workflow(
             1 for c in all_candidates_seen.values() if c.email_status == EmailStatus.FOUND_PUBLIC
         )
 
-        # Provenance totals across Query Expansion, Evaluation, Content Intelligence, and Personalization
+        # Provenance totals across Query Expansion/Replan, Evaluation, Content Intelligence, and Personalization
         provenance_sources: list[str] = []
         fallback_reason_notes: list[str] = []
         compact_provenance: list[dict[str, Any]] = []
-        q_src = state.get("query_reasoning_source")
-        q_fallback = state.get("query_fallback_reason")
-        if q_src in ("LLM", "HEURISTIC_FALLBACK"):
-            provenance_sources.append(q_src)
-            if q_fallback:
-                fallback_reason_notes.append(q_fallback)
-            compact_provenance.append({
-                "stage": "query_expansion",
-                "creator": brief.target_niche,
-                "source": q_src,
-                "reason": q_fallback,
-            })
+        prov_hist = list(state.get("query_provenance_history") or [])
+        if prov_hist:
+            for qp in prov_hist:
+                q_src = qp.get("source")
+                q_fallback = qp.get("reason")
+                if q_src in ("LLM", "HEURISTIC_FALLBACK"):
+                    provenance_sources.append(q_src)
+                    if q_fallback:
+                        fallback_reason_notes.append(q_fallback)
+                    compact_provenance.append(qp)
+        else:
+            q_src = state.get("query_reasoning_source")
+            q_fallback = state.get("query_fallback_reason")
+            if q_src in ("LLM", "HEURISTIC_FALLBACK"):
+                provenance_sources.append(q_src)
+                if q_fallback:
+                    fallback_reason_notes.append(q_fallback)
+                compact_provenance.append({
+                    "stage": "query_expansion",
+                    "creator": brief.target_niche,
+                    "source": q_src,
+                    "reason": q_fallback,
+                })
         for c in evaluated:
             if c.evaluation:
                 provenance_sources.append(c.evaluation.reasoning_source)
@@ -999,6 +1247,9 @@ def create_multiagent_workflow(
                 "candidates_found": state.get("candidates_found", len(discovered)),
                 "in_follower_range": state.get("in_follower_range", len(discovered)),
                 "examined_for_content": state.get("examined_for_content", len(discovered)),
+                "rounds_used": state.get("rounds_used", len(state.get("search_rounds") or []) or 1),
+                "stop_reason": state.get("stop_reason") or ("fixture_source" if run_data_source == "FIXTURE_DATA" else "target_met"),
+                "total_quota_units_used": state.get("total_quota_units_used", 0),
                 "discovered": len(discovered),
                 "candidates_examined": len(evaluated),
                 "evaluated": len(evaluated),
@@ -1035,6 +1286,10 @@ def create_multiagent_workflow(
             "queries_used": state.get("queries_used", []),
             "query_details": state.get("query_details", []),
             "query_reasoning_source": state.get("query_reasoning_source", "DIRECT"),
+            "rounds": state.get("search_rounds", []),
+            "rounds_used": state.get("rounds_used", len(state.get("search_rounds") or []) or 1),
+            "total_quota_units_used": state.get("total_quota_units_used", 0),
+            "stop_reason": state.get("stop_reason") or ("fixture_source" if run_data_source == "FIXTURE_DATA" else "target_met"),
             "discovery_strategy": state.get("discovery_strategy", ""),
             "shortfall_explanation": shortfall_explanation,
             "llm_provenance": compact_provenance,
@@ -1121,6 +1376,7 @@ def create_multiagent_workflow(
 
     workflow.add_node("research", research_node)
     workflow.add_node("evaluation", evaluation_node)
+    workflow.add_node("replan", replan_node)
     workflow.add_node("enrichment", enrichment_node)
     workflow.add_node("content_intel", content_intel_node)
     workflow.add_node("personalization", personalization_node)
@@ -1130,10 +1386,12 @@ def create_multiagent_workflow(
 
     workflow.set_entry_point("research")
     workflow.add_edge("research", "evaluation")
+    workflow.add_edge("replan", "research")
     workflow.add_conditional_edges(
         "evaluation",
         route_after_evaluation,
         {
+            "replan": "replan",
             "enrichment": "enrichment",
             "finalize": "finalize",
         },

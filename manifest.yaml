@@ -1,6 +1,6 @@
 contract: v1
 name: creator-intelligence
-version: 1.0.2
+version: 1.0.3
 description: "Discovers social media creators, calculates deterministic engagement rates, evaluates niche fit, and stages outreach using 6 specialized agents across 7 workflow stages."
 
 runtime:
@@ -56,6 +56,11 @@ inputs:
     label: "Target Creator Count (1 to 50)"
     required: false
     default: 5
+  - name: max_search_rounds
+    type: number
+    label: "Max Search Rounds (1 to 3)"
+    required: false
+    default: 2
   - name: collaboration_offer
     type: textarea
     label: "Collaboration Offer / Terms (leave blank to avoid commercial promises)"

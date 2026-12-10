@@ -23,6 +23,17 @@ from utils.logging import ExecutionStep, logger
 from utils.security import mask_secrets
 
 MAX_SEARCH_QUERIES = 3
+MAX_SEARCH_ROUNDS = 3
+REPLAN_HEURISTIC_MODIFIERS = (
+    "review",
+    "guide",
+    "tips",
+    "honest",
+    "beginner",
+    "tutorial",
+    "routine",
+    "haul",
+)
 
 
 class ExpandedQueryItem(BaseModel):
@@ -55,6 +66,11 @@ class ResearchInput(BaseModel):
     expand_queries: bool = True
     youtube_api_key: Optional[str] = Field(default=None, exclude=True, repr=False)
     campaign_id: Optional[str] = None
+    query_specs_override: Optional[list[dict[str, str]]] = None
+    query_reasoning_source_override: Optional[Literal["LLM", "HEURISTIC_FALLBACK", "DIRECT"]] = None
+    query_fallback_reason_override: Optional[str] = None
+    seen_channel_ids: list[str] = Field(default_factory=list)
+    page_requests: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ResearchOutput(BaseModel):
@@ -76,6 +92,7 @@ class ResearchOutput(BaseModel):
     prefilter_counts: dict[str, int] = Field(default_factory=dict)
     discovery_strategy: str = "fixture"
     deduplicated_count: int = 0
+    quota_units_used: int = 0
     execution_time_ms: float = 0.0
     error: Optional[str] = None
 
@@ -198,6 +215,163 @@ STRICT RULES:
             logger.warning(f"[ResearchAgent] Query expansion failed ({reason}); using heuristic queries.")
             return heuristic_specs, "HEURISTIC_FALLBACK", reason
 
+    @staticmethod
+    def _token_signature(text: str) -> tuple[str, ...]:
+        return tuple(sorted(set(re.findall(r"[a-z0-9]+", (text or "").lower()))))
+
+    @classmethod
+    def _is_close_to_prior(cls, query_text: str, prior_sigs: list[tuple[str, ...]]) -> bool:
+        sig = set(cls._token_signature(query_text))
+        if not sig:
+            return True
+        for ps in prior_sigs:
+            pset = set(ps)
+            if sig == pset:
+                return True
+            union = len(sig | pset)
+            if union and (len(sig & pset) / union) >= 0.8:
+                return True
+        return False
+
+    @staticmethod
+    def _contains_brand_name(query_text: str, brand_name: str) -> bool:
+        ql = (query_text or "").lower()
+        brand_full = (brand_name or "").strip().lower()
+        if brand_full and brand_full in ql:
+            return True
+        tokens = {t for t in re.findall(r"[a-z0-9]+", brand_full) if len(t) >= 4}
+        return bool(tokens and any(re.search(rf"\b{re.escape(t)}\b", ql) for t in tokens))
+
+    async def replan_search_queries(
+        self,
+        *,
+        brief: Any,
+        previous_query_details: list[dict[str, Any]],
+        shortfall_reason_counts: dict[str, int],
+        consumed_page_tokens: Optional[set[str]] = None,
+    ) -> tuple[
+        list[dict[str, str]],
+        Literal["LLM", "HEURISTIC_FALLBACK"],
+        Optional[str],
+        list[dict[str, str]],
+    ]:
+        """Generate 3 NEW non-branded queries + up to 1 nextPageToken source for the next search round."""
+        base = str(getattr(brief, "target_niche", "") or "").strip()
+        brand_name = str(getattr(brief, "brand_name", "") or "")
+        product_category = str(getattr(brief, "product_category", "") or base)
+        target_country = str(getattr(brief, "target_country", "") or "Global")
+        brand_description = str(getattr(brief, "brand_description", "") or "N/A")
+
+        consumed = set(consumed_page_tokens or ())
+        prior_queries = [str(d.get("query") or "").strip() for d in previous_query_details if d.get("query")]
+        prior_sigs = [self._token_signature(q) for q in prior_queries]
+        used_words = {w for sig in prior_sigs for w in sig}
+
+        # Pick nextPageToken of the highest-yield previous query (if available and unconsumed)
+        page_requests: list[dict[str, str]] = []
+        paged_candidates = [
+            d
+            for d in previous_query_details
+            if d.get("next_page_token") and str(d["next_page_token"]) not in consumed
+        ]
+        if paged_candidates:
+            best = max(paged_candidates, key=lambda d: int(d.get("new_unique_channels", 0)))
+            page_requests.append({"query": str(best["query"]), "page_token": str(best["next_page_token"])})
+
+        default_angles = ("audience_intent", "concern_or_use_case", "product_or_attribute")
+        heuristic_pool: list[dict[str, str]] = []
+        pool_sigs = list(prior_sigs)
+        for idx, mod in enumerate(REPLAN_HEURISTIC_MODIFIERS):
+            if mod.lower() in used_words:
+                continue
+            cand_q = f"{base} {mod}".strip()
+            if self._contains_brand_name(cand_q, brand_name) or self._is_close_to_prior(cand_q, pool_sigs):
+                continue
+            pool_sigs.append(self._token_signature(cand_q))
+            heuristic_pool.append({"query": cand_q, "angle": default_angles[len(heuristic_pool) % 3]})
+            if len(heuristic_pool) >= MAX_SEARCH_QUERIES:
+                break
+        if len(heuristic_pool) < MAX_SEARCH_QUERIES:
+            for mod in REPLAN_HEURISTIC_MODIFIERS:
+                cand_q = f"{base} {mod} creator".strip()
+                if self._contains_brand_name(cand_q, brand_name) or self._is_close_to_prior(cand_q, pool_sigs):
+                    continue
+                pool_sigs.append(self._token_signature(cand_q))
+                heuristic_pool.append({"query": cand_q, "angle": default_angles[len(heuristic_pool) % 3]})
+                if len(heuristic_pool) >= MAX_SEARCH_QUERIES:
+                    break
+
+        prev_lines = "\n".join(
+            f"- \"{d.get('query', '')}\" (angle={d.get('angle', 'unknown')}, new_unique_channels={d.get('new_unique_channels', 0)})"
+            for d in previous_query_details
+        )
+        prompt = f"""
+Replan YouTube creator-discovery queries because the previous search round(s) did not reach the qualified creator target.
+
+Context:
+- Target Niche: {base}
+- Product Category: {product_category}
+- Target Country: {target_country}
+- Brief Overview: {brand_description}
+
+Previous Queries & Yield:
+{prev_lines or '(none)'}
+
+Shortfall Reason Counts So Far:
+{shortfall_reason_counts}
+
+Generate {MAX_SEARCH_QUERIES} NEW YouTube video search queries (one per angle: "audience_intent", "concern_or_use_case", "product_or_attribute") to uncover new INDIVIDUAL CREATOR channels.
+
+STRICT RULES:
+- Return {MAX_SEARCH_QUERIES} NEW queries that do NOT repeat or closely paraphrase any previous query.
+- NONE of the queries may contain the brand name ("{brand_name}").
+- Keep all {MAX_SEARCH_QUERIES} queries distinct across the 3 angles.
+"""
+        system_prompt = (
+            "You are a creator discovery specialist replanning diverse, non-branded YouTube search queries after a shortfall."
+        )
+
+        try:
+            res = await self.llm_service.generate_structured(
+                prompt=prompt,
+                schema=ExpandedSearchQueries,
+                system_prompt=system_prompt,
+            )
+            cleaned: list[dict[str, str]] = []
+            seen_sigs = list(prior_sigs)
+            for idx, item in enumerate(res.queries):
+                q_txt = item.query.strip() if isinstance(item, ExpandedQueryItem) else str(item).strip()
+                angle = item.angle if isinstance(item, ExpandedQueryItem) else default_angles[min(idx, 2)]
+                if not q_txt or self._contains_brand_name(q_txt, brand_name) or self._is_close_to_prior(q_txt, seen_sigs):
+                    continue
+                seen_sigs.append(self._token_signature(q_txt))
+                cleaned.append({"query": q_txt, "angle": angle})
+                if len(cleaned) >= MAX_SEARCH_QUERIES:
+                    break
+
+            if not cleaned:
+                return heuristic_pool[:MAX_SEARCH_QUERIES], "HEURISTIC_FALLBACK", "empty_or_duplicate_llm_queries", page_requests
+
+            if len(cleaned) < MAX_SEARCH_QUERIES:
+                used_angles = {c["angle"] for c in cleaned}
+                for fb in heuristic_pool:
+                    if len(cleaned) >= MAX_SEARCH_QUERIES:
+                        break
+                    if self._is_close_to_prior(fb["query"], seen_sigs):
+                        continue
+                    seen_sigs.append(self._token_signature(fb["query"]))
+                    angle = fb["angle"] if fb["angle"] not in used_angles else next(
+                        (a for a in default_angles if a not in used_angles), fb["angle"]
+                    )
+                    used_angles.add(angle)
+                    cleaned.append({"query": fb["query"], "angle": angle})
+
+            return cleaned, "LLM", None, page_requests
+        except Exception as e:
+            reason = classify_llm_error(e)
+            logger.warning(f"[ResearchAgent] Replan query generation failed ({reason}); using heuristic modifiers.")
+            return heuristic_pool[:MAX_SEARCH_QUERIES], "HEURISTIC_FALLBACK", reason, page_requests
+
     async def run(self, input_data: ResearchInput) -> ResearchOutput:
         """Executes multi-platform creator search and logs execution metrics."""
         start_time = time.perf_counter()
@@ -207,7 +381,12 @@ STRICT RULES:
         )
 
         strict_live = (not input_data.force_fixture) and (not input_data.allow_fixture_fallback)
-        query_specs, q_source, q_fallback = await self._expand_search_queries(input_data)
+        if input_data.query_specs_override:
+            query_specs = [dict(sp) for sp in input_data.query_specs_override]
+            q_source = input_data.query_reasoning_source_override or "LLM"
+            q_fallback = input_data.query_fallback_reason_override
+        else:
+            query_specs, q_source, q_fallback = await self._expand_search_queries(input_data)
         queries_used = [sp["query"] for sp in query_specs]
         query_details = [
             {"query": sp["query"], "angle": sp["angle"], "new_unique_channels": 0}
@@ -218,7 +397,7 @@ STRICT RULES:
             if not input_data.force_fixture:
                 est = estimate_youtube_quota(
                     max_creators=input_data.target_count,
-                    num_queries=len(queries_used),
+                    num_queries=len(queries_used) + len(input_data.page_requests),
                 )
                 if est["total_units"] > QUOTA_GUARD_LIMIT and not input_data.allow_high_quota:
                     raise RuntimeError(
@@ -238,6 +417,8 @@ STRICT RULES:
                 "min_followers": input_data.min_followers,
                 "max_followers": input_data.max_followers,
                 "target_count": None if input_data.force_fixture else input_data.target_count,
+                "seen_channel_ids": input_data.seen_channel_ids,
+                "page_requests": input_data.page_requests,
             }
             if input_data.youtube_api_key:
                 search_kwargs["api_key_override"] = input_data.youtube_api_key
@@ -262,15 +443,28 @@ STRICT RULES:
             examined_for_content = meta.get("examined_for_content", len(creators))
             prefilter_counts = meta.get("prefilter_counts", {})
             discovery_strategy = meta.get("discovery_strategy", "fixture" if resolved_source == "FIXTURE_DATA" else "video_search")
-            raw_yields = {y["query"]: y["new_unique_channels"] for y in meta.get("query_yields", [])}
+            quota_units_used = int(meta.get("quota_units_used", 0))
+            raw_yield_list = meta.get("query_yields", [])
+            non_page_yields = {y["query"]: y for y in raw_yield_list if not y.get("is_next_page")}
             query_details = [
                 {
                     "query": sp["query"],
                     "angle": sp["angle"],
-                    "new_unique_channels": raw_yields.get(sp["query"], 0),
+                    "new_unique_channels": int((non_page_yields.get(sp["query"]) or {}).get("new_unique_channels", 0)),
+                    "next_page_token": (non_page_yields.get(sp["query"]) or {}).get("next_page_token"),
                 }
                 for sp in query_specs
             ]
+            for y in raw_yield_list:
+                if y.get("is_next_page"):
+                    query_details.append(
+                        {
+                            "query": f"{y['query']} (nextPage)",
+                            "angle": "next_page",
+                            "new_unique_channels": int(y.get("new_unique_channels", 0)),
+                            "next_page_token": y.get("next_page_token"),
+                        }
+                    )
 
             api_count = sum(1 for c in creators if c.data_source == "LIVE_API")
             fixture_count = sum(1 for c in creators if c.data_source == "FIXTURE_DATA")
@@ -317,6 +511,7 @@ STRICT RULES:
                 prefilter_counts=prefilter_counts,
                 discovery_strategy=discovery_strategy,
                 deduplicated_count=dedup_count,
+                quota_units_used=quota_units_used,
                 execution_time_ms=elapsed_ms,
                 error=partial_error,
             )

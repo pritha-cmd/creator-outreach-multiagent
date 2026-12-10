@@ -12,6 +12,7 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "src"))
 sys.path.insert(0, str(ROOT_DIR))
 
+from agents.research_agent import MAX_SEARCH_ROUNDS
 from database.repository import CreatorRepository
 from evals.snapshot_utils import import_snapshot_from_run_json, save_eval_snapshot
 from orchestrator.graph import create_multiagent_workflow
@@ -45,6 +46,12 @@ async def main() -> int:
         type=int,
         default=5,
         help="Target maximum number of creators to request (default: 5)",
+    )
+    parser.add_argument(
+        "--max-search-rounds",
+        type=int,
+        default=None,
+        help=f"Maximum live search rounds (1 to {MAX_SEARCH_ROUNDS}; default uses MAX_SEARCH_ROUNDS={MAX_SEARCH_ROUNDS})",
     )
     parser.add_argument(
         "--estimate-quota",
@@ -163,15 +170,30 @@ async def main() -> int:
         return 0
 
     if args.estimate_quota:
-        est = estimate_youtube_quota(args.max_creators)
+        rounds_cap = (
+            max(1, min(MAX_SEARCH_ROUNDS, int(args.max_search_rounds)))
+            if args.max_search_rounds is not None
+            else MAX_SEARCH_ROUNDS
+        )
+        est_single = estimate_youtube_quota(args.max_creators, rounds=1)
+        est_worst = estimate_youtube_quota(args.max_creators, rounds=rounds_cap, include_next_page=True)
+        breakdown_lines = "\n".join(
+            f"  Round {r['round']}: {r['search_list_calls']} search ({r['search_list_units']}u) + "
+            f"{r['channels_list_calls']} channels ({r['channels_list_units']}u) + "
+            f"{r['playlist_items_calls']} playlist ({r['playlist_items_units']}u) + "
+            f"{r['videos_list_calls']} videos ({r['videos_list_units']}u) = {r['total_units']} units"
+            for r in est_worst["per_round_breakdown"]
+        )
         print(
-            f"YouTube API v3 Quota Estimate (target_creators={est['max_creators']}, "
-            f"queries={est['num_queries']}, survivor_cap={est['candidate_pool_size']}, recent_videos={est['recent_video_count']}):\n"
-            f"  search.list (type=video): {est['search_list_calls']} call(s)  x 100 = {est['search_list_units']} units\n"
-            f"  channels.list (batch 50): {est['channels_list_calls']} call(s)  x   1 = {est['channels_list_units']} units\n"
-            f"  playlistItems.list:       {est['playlist_items_calls']} call(s)  x   1 = {est['playlist_items_units']} units\n"
-            f"  videos.list (batched):    {est['videos_list_calls']} call(s)  x   1 = {est['videos_list_units']} units\n"
-            f"  TOTAL ESTIMATED QUOTA:    {est['total_units']} units (QUOTA_GUARD_LIMIT={QUOTA_GUARD_LIMIT})"
+            f"YouTube API v3 Quota Estimate (target_creators={est_single['max_creators']}, "
+            f"queries={est_single['num_queries']}, survivor_cap={est_single['candidate_pool_size']}, recent_videos={est_single['recent_video_count']}):\n"
+            f"  search.list (type=video): {est_single['search_list_calls']} call(s)  x 100 = {est_single['search_list_units']} units\n"
+            f"  channels.list (batch 50): {est_single['channels_list_calls']} call(s)  x   1 = {est_single['channels_list_units']} units\n"
+            f"  playlistItems.list:       {est_single['playlist_items_calls']} call(s)  x   1 = {est_single['playlist_items_units']} units\n"
+            f"  videos.list (batched):    {est_single['videos_list_calls']} call(s)  x   1 = {est_single['videos_list_units']} units\n"
+            f"  SINGLE-ROUND QUOTA:       {est_single['total_units']} units\n"
+            f"  WORST-CASE QUOTA ({rounds_cap} rounds, with nextPageToken): {est_worst['worst_case_total_units']} units (QUOTA_GUARD_LIMIT={QUOTA_GUARD_LIMIT})\n"
+            f"{breakdown_lines}"
         )
         return 0
 
@@ -216,6 +238,11 @@ async def main() -> int:
             "delivery_mode": args.delivery,
             "allow_high_quota": args.allow_high_quota,
             "interactive": args.interactive,
+            **(
+                {"max_search_rounds": max(1, min(MAX_SEARCH_ROUNDS, int(args.max_search_rounds)))}
+                if args.max_search_rounds is not None
+                else {}
+            ),
         }
     }
 

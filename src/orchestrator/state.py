@@ -59,6 +59,22 @@ class CreatorState(TypedDict, total=False):
     outreach_batches: list[dict[str, Any]]
     reviewer_guidance_applied: list[str]
 
+    # Bounded search-until-target loop state
+    rounds_used: int
+    max_search_rounds: int
+    search_rounds: list[dict[str, Any]]
+    seen_channel_ids: list[str]
+    consumed_page_tokens: list[str]
+    next_round_query_specs: list[dict[str, str]]
+    next_round_page_requests: list[dict[str, str]]
+    next_round_query_source: Optional[str]
+    next_round_query_fallback: Optional[str]
+    total_quota_units_used: int
+    stop_reason: Optional[str]
+    latest_round_creators: list[DiscoveredCreator]
+    latest_round_new_count: int
+    query_provenance_history: list[dict[str, Any]]
+
     # Diagnostics & Tracing
     execution_trace: list[dict[str, Any]]
     errors: list[str]
