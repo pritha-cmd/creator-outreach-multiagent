@@ -37,6 +37,7 @@ This document provides transparent technical documentation of external platform 
 ### 3.1 Rate Limits, Errors & Outage Policy
 - **Fail-Closed Outage Behavior:** Temporary LLM outages or errors cause `EvaluationAgent` to invoke deterministic keyword fallback with `channel_type="unclear"`, intentionally routing all gate-passing candidates to `REVIEW` so nobody is pitched without semantic verification. `ContentIntelligenceAgent` and `PersonalizationAgent` likewise record `reasoning_source="HEURISTIC_FALLBACK"` and template labels (`TEMPLATE DRAFT (no LLM used)`) when falling back.
 - **Deterministic Math Ownership:** LLMs never compute follower fit or engagement rates; deterministic Python gates run first and cannot be overridden by model scores.
+- **Anchor Relevance Not Checked:** Grounding verifies that an anchor video exists, not that it fits the brand's category. In one live run a qualified creator's anchor was a hair-care video pitched to a skincare brief, so reviewers should read each draft.
 - **Catalog & Offer Grounding:** `PersonalizationAgent` verifies anchor video titles/URLs, numeric counts, delimiters, and unbacked commercial terms (`validate_no_invented_offer_terms`) against retrieved evidence before staging any draft.
 
 ---
@@ -56,5 +57,5 @@ This document provides transparent technical documentation of external platform 
 
 ### 5.1 Local vs Hosted Persistence
 - **Local Runs:** Approvals, creator records, and outreach history persist in local SQLite (`data/creators.db`), alongside JSON/Markdown reports in `out/`.
-- **Hosted Runs:** Designed to persist approvals and reviewer feedback in `gravity.memory` when hosted; hosted deployment (`gravity push`) has not yet been run.
+- **Hosted Runs:** Designed to persist approvals and reviewer feedback in `gravity.memory` when hosted; version 1.0.2 was built on Gravity but no hosted run has happened, and later pushes failed at the build step (manifest-mismatch error, under investigation).
 - **Local-Only Evaluation Agent:** `evals/gravity_agent/` reads external local files (`evals/labels.csv`, `evals/snapshots/`) and writes `evals/results/`; it is strictly local-only and cannot run hosted.

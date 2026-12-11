@@ -291,8 +291,6 @@ def test_docs_limitations_hygiene_and_gitignore_requirements():
     # Must not name any real creator handle in public docs or evals/README.md
     labels_path = ROOT_DIR / "evals" / "labels.csv"
     if labels_path.exists():
-        import csv
-
         with labels_path.open("r", encoding="utf-8", newline="") as f:
             labels_handles = {r["handle"].strip().lower() for r in csv.DictReader(f) if (r.get("handle") or "").strip()}
     else:

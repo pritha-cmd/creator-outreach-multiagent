@@ -40,11 +40,11 @@ gravity run --input brand_name="DermaGlow Botanics" --input brand_description="C
 ## Verification & Data Reliability
 | Check / Signal | Status | Notes |
 |---|---|---|
-| Offline unit tests with fakes | 278 tests | Mocked HTTP, fake LLM, fake Gmail tools, fake memory. On a fresh clone 276 run and 2 are skipped because they need the private `evals/labels.csv` |
+| Offline unit tests with fakes | 292 tests | Mocked HTTP, fake LLM, fake Gmail tools, fake memory. On a fresh clone 290 run and 2 are skipped because they need the private `evals/labels.csv` |
 | Local `gravity run` with gateway LLM (fixture & live data) | Done | Saved runs in `out/run_*.json` (local, not committed) |
 | Real Gmail send to own inbox (`test_recipient_email`) | Done | Observed `TEST_SENT` and gateway decline -> `gmail.draft` |
 | Real creators contacted | Never | Blocked unless `allow_real_outreach="yes-send-to-creators"` |
-| Hosted `gravity push`, `gravity.ask`, `gravity.memory` | Not run (fake tests only) | Persists approvals/feedback: designed to persist in gravity.memory when hosted; not yet run hosted |
+| Hosted `gravity push`, `gravity.ask`, `gravity.memory` | Built once, never run hosted | Version 1.0.2 built on Gravity (secrets scan passed); later pushes failed at the build step with a manifest-mismatch error, under investigation. Persists approvals/feedback: designed to persist in gravity.memory when hosted; not yet run hosted |
 | Own-brand flag on real data | Not observed | Tested with fakes in offline suite |
 | Reviewer feedback loop | Fake memory only | Tested with offline stub memory |
 | Evaluation against own human labels | Done | See Evaluation section (local results, not committed) |
@@ -56,6 +56,7 @@ Aggregate counts from saved `LIVE_API` runs in `out/run_*.json` (local, not comm
 - **Skincare (`Indian skincare clean beauty`, initial channel search):** 15 examined -> 0 qualified, 0 review, 15 rejected.
 - **Skincare (`Indian skincare`, run 1):** 47 found, 10 in range, 10 examined -> 2 qualified, 3 review, 5 rejected (shortfall: 25 below min subs, 12 above max, 3 low ER, 2 brand, 1 low relevance).
 - **Footwear (`Indian running and fitness`):** 61 found, 17 in range, 15 examined -> 1 qualified, 1 review, 13 rejected (shortfall: 26 below min subs, 18 above max, 11 low ER, 2 low relevance).
+- **Skincare, multi-round (`max_search_rounds` 3, one run):** 157 found, 47 in range, 34 evaluated -> 3 qualified; stopped at the round limit using 1,173 of 1,500 YouTube quota units. None of the 3 qualified creators had a public email, so all 3 drafts are manual-DM.
 - **Skincare (`Indian skincare`, run 2):** 96 found, 25 in range, 15 examined -> 1 qualified, 1 review, 13 rejected, 2 emails found (shortfall: 44 below min subs, 27 above max, 12 low ER, 2 low relevance).
 
 ## Evaluation (local runs; `evals/results/` is gitignored)
@@ -72,5 +73,5 @@ Model `openai/gpt-6-luna` via the Gravity gateway, `repeats = 3`, `13` creators 
 
 ## Known Limitations & References
 - Queries YouTube Data API v3 only; reads descriptions rather than About-tab external links; never bypasses reCAPTCHA email gates; hosted state uses `gravity.memory` when hosted while local state uses SQLite (`data/creators.db`).
-- Live search loops at most `max_search_rounds` (`1`–`3`, default `2` in `manifest.yaml`; `MAX_SEARCH_ROUNDS = 3`) and stops early if `QUOTA_GUARD_LIMIT` would be exceeded or a round yields no new unseen channels; multi-round live behavior is tested with mocks and not yet run live.
+- Live search loops at most `max_search_rounds` (`1`–`3`, default `2` in `manifest.yaml`; `MAX_SEARCH_ROUNDS = 3`) and stops early if `QUOTA_GUARD_LIMIT` would be exceeded or a round yields no new unseen channels; multi-round behavior is tested with mocks and was run live once (see Observed Results).
 - See [docs/DECISIONS.md](docs/DECISIONS.md), [LIMITATIONS.md](LIMITATIONS.md), and [docs/LESSONS.md](docs/LESSONS.md).
